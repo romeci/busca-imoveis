@@ -68,6 +68,10 @@ def init():
             c.execute("ALTER TABLE listings ADD COLUMN geo_tried INTEGER DEFAULT 0")
         if "fees_tried" not in cols:  # banco criado antes do enriquecimento de taxas
             c.execute("ALTER TABLE listings ADD COLUMN fees_tried INTEGER DEFAULT 0")
+        # destrava reparo de vagas falsas (tentativas gastas em rodada bloqueada)
+        c.execute("UPDATE listings SET fees_tried=0 WHERE parking=1 AND EXISTS "
+                  "(SELECT 1 FROM listings d WHERE d.external_id=listings.external_id "
+                  "AND d.source!=listings.source AND d.parking IS NULL)")
 
 
 def dedup_key(l):
@@ -401,11 +405,15 @@ def toggle_favorite(lid, target=None):
     """Favorita/desfavorita (ou forca o estado `target`) o anuncio e
     seus duplicados entre portais. Retorna (favorited, ids)."""
     with conn() as c:
-        row = c.execute("SELECT dedup_key FROM listings WHERE id=?", (lid,)).fetchone()
+        row = c.execute("SELECT dedup_key,area,bedrooms,total_cost,bairro FROM listings WHERE id=?",
+                        (lid,)).fetchone()
         if not row:
             return None
         ids = [lid]
-        if row["dedup_key"]:
+        # so expande para duplicados com chave completa (evita favoritar
+        # um monte de anuncios com chave degenerada "bairro|||")
+        if row["dedup_key"] and row["area"] is not None and row["bedrooms"] is not None \
+                and row["total_cost"] is not None and row["bairro"]:
             ids = [r[0] for r in c.execute(
                 "SELECT id FROM listings WHERE dedup_key=?", (row["dedup_key"],))]
         atual = c.execute(

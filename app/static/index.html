@@ -194,7 +194,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v25</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v26</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -238,6 +238,9 @@
 const $=id=>document.getElementById(id);
 // API sempre sem cache do navegador/service worker (filtro novo = resultado novo)
 const apiFetch=(u,o={})=>fetch(u,{cache:'no-store',...o});
+// captura o link compartilhado ja no inicio (antes de qualquer restore/load)
+let DEEP_FAV_ID=new URLSearchParams(location.search).get('fav');
+if(DEEP_FAV_ID)history.replaceState({},'',location.pathname);
 const PORTALS={quintoandar:'QuintoAndar',vivareal:'VivaReal',zap:'ZAP',imovelweb:'ImovelWeb',
                auxiliadora:'Auxiliadora Predial',chavesnamao:'Chaves na Mao',guarida:'Guarida'};
 let bbox=null, rect=null, drawing=false, startPt=null;
@@ -394,10 +397,10 @@ window.shareListing=async id=>{
 };
 let _deepBusy=false;
 async function processDeepLink(){
-  const favId=new URLSearchParams(location.search).get('fav');
-  if(!favId||_deepBusy)return false;
+  const favId=DEEP_FAV_ID;
+  if(!favId)return false;
+  if(_deepBusy)return true; // outro caminho (pageshow/init) ja esta cuidando
   _deepBusy=true;
-  history.replaceState({},'',location.pathname);
   try{
     await apiFetch(`/api/listings/${favId}/favorite`,{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({favorite:true})});
@@ -576,7 +579,7 @@ function restore(){
   $('f-new').checked=!!st.only_new;
   if(st.order)$('f-order').value=st.order;
   if(st.radius)$('f-radius').value=st.radius;
-  favMode=!!st.favMode; $('btn-favs').classList.toggle('on',favMode);
+  favMode=DEEP_FAV_ID?true:!!st.favMode; $('btn-favs').classList.toggle('on',favMode);
   $('vt-favs').classList.toggle('on',favMode); $('vt-cards').classList.toggle('on',!favMode);
   setCheckedBairros(st.bairros||[]);
   if(st.regiao)$('f-regiao').value=st.regiao;
