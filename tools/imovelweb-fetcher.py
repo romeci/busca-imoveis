@@ -22,12 +22,16 @@ LOCK = threading.Lock()
 
 def fetch_page(url):
     from playwright.sync_api import sync_playwright
+    headed = os.environ.get("FETCHER_HEADED") == "1"
+    args = ["--disable-blink-features=AutomationControlled"]
+    if headed:  # fora da tela: nao abre janela para o usuario
+        args.append("--window-position=-32000,-32000")
     with LOCK, sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
-            PROFILE, headless=False, user_agent=UA, locale="pt-BR",
+            PROFILE, headless=not headed, user_agent=UA, locale="pt-BR",
             timezone_id="America/Sao_Paulo",
             viewport={"width": 1366, "height": 768},
-            args=["--disable-blink-features=AutomationControlled"])
+            args=args)
         try:
             ctx.add_init_script(
                 'Object.defineProperty(navigator,"webdriver",{get:()=>undefined});'
