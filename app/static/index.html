@@ -56,6 +56,13 @@
   .badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:#14532d;color:#86efac}
   .badge.src{background:#1e3a5f;color:#93c5fd}
   .badge.new{background:var(--warn);color:#451a03}
+  #btn-favs.on{background:var(--acc);color:#052e16;border-color:var(--acc)}
+  .fav-btn{margin-left:auto;background:transparent;border:0;color:#64748b;font-size:22px;
+    line-height:1;cursor:pointer;padding:4px 8px}
+  .fav-btn.on{color:#ef4444}
+  .fav-btn-txt{background:#fff;border:1px solid #cbd5e1;border-radius:8px;color:#0f172a;
+    padding:6px 12px;font-weight:700;cursor:pointer;margin-top:8px}
+  .fav-btn-txt.on{color:#dc2626;border-color:#dc2626}
   .card a{margin-top:auto;color:var(--acc2);text-decoration:none;font-weight:600;font-size:14px}
   .card a:hover{text-decoration:underline}
   .pin-price{background:#16a34a;color:#fff;border:2px solid #052e16;border-radius:99px;
@@ -84,6 +91,8 @@
     header h1 small{display:none}
     .stats{margin-left:auto;font-size:11px;gap:8px}
     .stats b{font-size:14px}
+    .stats span:nth-child(2),.stats span:nth-child(3){display:none}
+    #btn-favs{padding:6px 9px;font-size:12px;flex:none}
     #btn-install{font-size:12px;padding:6px 10px}
     #btn-filters{display:block;background:var(--acc);color:#052e16;padding:8px 14px;font-size:14px}
     main{display:flex;flex-direction:column;flex:1;min-height:0;height:auto}
@@ -100,9 +109,11 @@
     #view-toggle{display:flex;gap:8px;padding:10px 12px 0;flex:none}
     #view-toggle button{flex:1;padding:9px;background:var(--card);color:var(--txt);border:1px solid var(--line)}
     #view-toggle button.on{background:var(--acc);color:#052e16;border-color:var(--acc)}
-    #pager{display:flex;flex:1;min-height:0;overflow:hidden;transition:transform .3s ease}
-    #pager.show-map{transform:translateX(-100%)}
-    #cards-view,#map-view{display:flex;flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden}
+    #pager{display:flex;flex-direction:row;flex:1;min-height:0;overflow:hidden}
+    #map-view{display:none}
+    #pager.show-map #map-view{display:flex}
+    #pager.show-map #cards-view{display:none}
+    #cards-view,#map-view{flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden}
     #map-view #mapwrap{order:0;flex:1;display:flex;flex-direction:column;min-height:0;padding:0;position:relative}
     #map-view #map{flex:1;height:auto;min-height:0;border:0;border-radius:0}
     #map-view .maphint{position:absolute;left:8px;right:8px;bottom:8px;z-index:1000;margin:0;
@@ -119,6 +130,7 @@
   <button id="btn-filters">Filtros</button>
   <h1>Busca de Imoveis <small>Aluguel em Porto Alegre e regiao — custo total: aluguel + condominio + IPTU</small></h1>
   <button id="btn-install" class="ghost" hidden style="padding:8px 14px">Instalar app</button>
+  <button id="btn-favs" class="ghost" style="padding:8px 14px">★ Favoritos (<span id="fav-count">0</span>)</button>
   <div class="stats">
     <span><b id="st-total">–</b> anuncios</span>
     <span><b id="st-new">–</b> novos hoje</span>
@@ -312,8 +324,26 @@ async function loadSources(){
   r.forEach(s=>{const el=$('pc-'+s.source);if(el)el.textContent=s.active_listings?` (${s.active_listings})`:'';});
   const st=await (await apiFetch('/api/stats')).json();
   $('st-total').textContent=st.total;$('st-new').textContent=st.novos_hoje;
+  $('fav-count').textContent=st.favoritos||0;
   $('st-updated').textContent=st.ultimos_scrapes[0]?('atualizado '+new Date(st.ultimos_scrapes[0].ran_at).toLocaleString('pt-BR')):'';
 }
+// favoritos: persistentes no servidor (limpar filtros NAO apaga)
+let favMode=false;
+$('btn-favs').onclick=()=>{
+  favMode=!favMode;
+  $('btn-favs').classList.toggle('on',favMode);
+  load();};
+window.toggleFav=async(id,btn)=>{
+  try{
+    const r=await (await apiFetch(`/api/listings/${id}/favorite`,{method:'POST'})).json();
+    document.querySelectorAll(`[data-fav="${id}"]`).forEach(b=>{
+      b.classList.toggle('on',r.favorited);
+      if(b.classList.contains('fav-btn-txt'))b.innerHTML=r.favorited?'♥ Favoritado':'♡ Favoritar';
+      else b.textContent=r.favorited?'♥':'♡';});
+    loadSources();
+    if(favMode&&!r.favorited)load();
+  }catch(e){}
+};
 // telas do mobile: padrao so anuncios; arrastar para o lado mostra o mapa
 function setView(showMap){
   $('pager').classList.toggle('show-map',!!showMap);
@@ -405,9 +435,8 @@ $('f-search').onchange=async()=>{
   if(s){$('f-max').value=s.max_total||'';$('f-bed').value=s.min_bedrooms||'';
         $('f-park').value=s.min_parking||'';
         setCheckedBairros((s.bairros||'').split(',').map(x=>x.trim()).filter(Boolean));
-    if(s.bbox){bbox=s.bbox;if(rect)map.removeLayer(rect);
-      rect=L.rectangle([[s.bbox.min_lat,s.bbox.min_lon],[s.bbox.max_lat,s.bbox.max_lon]],{color:'#38bdf8'}).addTo(map);
-      map.fitBounds(rect.getBounds());
+    if(s.bbox){bbox=s.bbox;ensureMap();drawRect('#38bdf8');
+      if(rect&&window.innerWidth>900)map.fitBounds(rect.getBounds());
       $('bbox-label').textContent='busca salva: '+s.nome;}}
   load();};
 // cards
@@ -422,7 +451,7 @@ function card(l){
               l.furnished?'mobiliado':null]
              .filter(Boolean).join(' · ');
   return `<article class=card>${foto}<div class=body>
-    <div>${l.is_new?'<span class="badge new">NOVO</span> ':''}${(l.portais||[l.source]).map(p=>`<span class="badge src">${PORTALS[p]||p}</span>`).join(' ')}</div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${l.is_new?'<span class="badge new">NOVO</span>':''}${(l.portais||[l.source]).map(p=>`<span class="badge src">${PORTALS[p]||p}</span>`).join(' ')}<button class="fav-btn ${l.favorited?'on':''}" data-fav="${l.id}" onclick="toggleFav(${l.id},this)" title="Favoritar">${l.favorited?'♥':'♡'}</button></div>
     <div class=price>${brl(l.total_cost)} <small>/mes${l.total_cost==null?' (sem preco total)':''}</small></div>
     ${brk}<div class=meta>${meta}</div>
     <div style="font-size:13px;color:var(--mut)">${l.endereco||l.title||''}</div>
@@ -438,6 +467,7 @@ function popupHtml(l){
     <div class=m>${meta}</div>
     <div class=m><b>${l.bairro||''}</b>${l.endereco?' — '+l.endereco:''}</div>
     <div class=m>${(l.portais||[l.source]).map(p=>PORTALS[p]||p).join(' + ')}</div>
+    <button class="fav-btn-txt ${l.favorited?'on':''}" data-fav="${l.id}" onclick="toggleFav(${l.id},this)">${l.favorited?'♥ Favoritado':'♡ Favoritar'}</button><br>
     <a href="${l.url||'#'}" target="_blank" rel="noopener">Abrir no portal →</a></div>`;
 }
 function plotMarkers(items){
@@ -460,7 +490,7 @@ function persist(){
   const st={search_id:$('f-search').value||'',max:$('f-max').value,bed:$('f-bed').value,
     park:$('f-park').value,bairros:checkedBairros(),regiao:$('f-regiao').value,bbox:bbox||null,
     portals:[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value),
-    only_new:$('f-new').checked,order:$('f-order').value,radius:$('f-radius').value};
+    only_new:$('f-new').checked,order:$('f-order').value,radius:$('f-radius').value,favMode};
   try{localStorage.setItem(LSKEY,JSON.stringify(st));}catch(e){}
 }
 function drawRect(color){
@@ -478,6 +508,7 @@ function restore(){
   $('f-new').checked=!!st.only_new;
   if(st.order)$('f-order').value=st.order;
   if(st.radius)$('f-radius').value=st.radius;
+  favMode=!!st.favMode; $('btn-favs').classList.toggle('on',favMode);
   setCheckedBairros(st.bairros||[]);
   if(st.regiao)$('f-regiao').value=st.regiao;
   bbox=st.bbox||null; drawRect('#22c55e');
@@ -524,6 +555,7 @@ async function load(append=false){
   if(selP.length&&selP.length<Object.keys(PORTALS).length)qs.set('portal',selP.join(','));
   qs.set('order',$('f-order').value||'nearest');
   if($('f-new').checked)qs.set('only_new','true');
+  if(favMode)qs.set('favorites','1');
   if(!append){grid.className='loading';grid.textContent='Buscando…';}
     const r=await (await apiFetch('/api/listings?'+qs)).json();
     grid.className='';
@@ -538,7 +570,8 @@ async function load(append=false){
     currentItems=shownAll; plotMarkers(shownAll); updatePagesInfo(r.count);
     if(!r.items.length&&!append){grid.innerHTML='<div class=empty>Verificando…</div>';
       let hint='Nenhum anuncio com esses filtros. Clique em “Buscar agora nos portais”.';
-      if($('f-park').value&&+$('f-park').value>0){
+      if(favMode)hint='Nenhum favorito por aqui ainda — toque no coração ♡ de um anúncio para favoritar (fica salvo sempre, mesmo limpando os filtros).';
+      else if($('f-park').value&&+$('f-park').value>0){
         const q2=new URLSearchParams(qs);q2.delete('min_parking');q2.set('limit','500');
         const r2=await (await apiFetch('/api/listings?'+q2)).json();
         if(r2.count)hint=`Nenhum anuncio com vaga confirmada nesses filtros — mas há ${r2.count} sem exigir vaga. Nem todo portal informa vagas no anuncio; remova o filtro de vagas ou clique em “Buscar agora”.`;}

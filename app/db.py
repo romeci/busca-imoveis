@@ -52,6 +52,10 @@ def init():
           intervalo_min INTEGER DEFAULT 60, ativo INTEGER DEFAULT 1,
           last_run_at TEXT, created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS favorites (
+          listing_id INTEGER PRIMARY KEY,
+          created_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS scrape_runs (
           -- (geo_tried adicionado por migracao abaixo)
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -238,6 +242,8 @@ def query_listings(q):
     if q.get("only_new"):
         today = now()[:10]
         where.append("substr(first_seen,1,10)=?"); params.append(today)
+    if q.get("favorites"):
+        where.append("EXISTS (SELECT 1 FROM favorites f WHERE f.listing_id=listings.id)")
     if q.get("bairro"):
         where.append("bairro LIKE ?"); params.append(f"%{q['bairro']}%")
     if q.get("search_id"):
@@ -293,20 +299,24 @@ def query_listings(q):
         k = r.get("dedup_key") or f"id{r['id']}"
         if r.get("area") and r.get("bedrooms") and r.get("total_cost") and r.get("bairro"):
             if k not in groups:
-                groups[k] = dict(r); groups[k]["portais"] = [r["source"]]; order.append(k)
+                groups[k] = dict(r); groups[k]["portais"] = [r["source"]]
+                groups[k]["ids"] = [r["id"]]; order.append(k)
             else:
-                groups[k]["portais"].append(r["source"])
+                groups[k]["portais"].append(r["source"]); groups[k]["ids"].append(r["id"])
                 if groups[k].get("lat") is None and r.get("lat") is not None:
                     groups[k]["lat"], groups[k]["lon"] = r["lat"], r["lon"]
                 if not groups[k].get("photo") and r.get("photo"):
                     groups[k]["photo"] = r["photo"]
         else:
             groups[f"id{r['id']}"] = dict(r); groups[f"id{r['id']}"]["portais"] = [r["source"]]
+            groups[f"id{r['id']}"]["ids"] = [r["id"]]
             order.append(f"id{r['id']}")
+    favset = favorite_ids()
     out = []
     for k in order:
         g = groups[k]
         g["portais"] = sorted(set(g["portais"]))
+        g["favorited"] = any(i in favset for i in g.get("ids", [g["id"]]))
         g["furnished"] = bool(g.get("furnished"))
         g["is_new"] = (g.get("first_seen") or "")[:10] == now()[:10]
         out.append(g)
@@ -377,6 +387,32 @@ def mark_geocoded(lid, lat, lon):
         c.execute("UPDATE listings SET lat=?,lon=?,geo_tried=1 WHERE id=?", (lat, lon, lid))
 
 
+def favorite_ids():
+    with conn() as c:
+        return {r[0] for r in c.execute("SELECT listing_id FROM favorites")}
+
+
+def toggle_favorite(lid):
+    """Favorita/desfavorita o anuncio e seus duplicados entre portais."""
+    with conn() as c:
+        row = c.execute("SELECT dedup_key FROM listings WHERE id=?", (lid,)).fetchone()
+        if not row:
+            return None
+        ids = [lid]
+        if row["dedup_key"]:
+            ids = [r[0] for r in c.execute(
+                "SELECT id FROM listings WHERE dedup_key=?", (row["dedup_key"],))]
+        atual = c.execute(
+            f"SELECT COUNT(*) FROM favorites WHERE listing_id IN ({','.join('?' * len(ids))})",
+            ids).fetchone()[0] > 0
+        if atual:
+            c.execute(f"DELETE FROM favorites WHERE listing_id IN ({','.join('?' * len(ids))})", ids)
+            return False, ids
+        c.executemany("INSERT OR IGNORE INTO favorites (listing_id,created_at) VALUES (?,?)",
+                      [(i, now()) for i in ids])
+        return True, ids
+
+
 def stats():
     with conn() as c:
         total = c.execute("SELECT COUNT(*) FROM listings WHERE active=1").fetchone()[0]
@@ -386,4 +422,6 @@ def stats():
             "SELECT source, COUNT(*) FROM listings WHERE active=1 GROUP BY source")}
         last = [dict(r) for r in c.execute(
             "SELECT * FROM scrape_runs ORDER BY id DESC LIMIT 12")]
-    return {"total": total, "novos_hoje": novos, "por_portal": por_portal, "ultimos_scrapes": last}
+        favoritos = c.execute("SELECT COUNT(*) FROM favorites").fetchone()[0]
+    return {"total": total, "novos_hoje": novos, "favoritos": favoritos,
+            "por_portal": por_portal, "ultimos_scrapes": last}

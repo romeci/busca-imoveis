@@ -211,11 +211,12 @@ def listings(max_total: float | None = None, min_bedrooms: int | None = None,
              bairro: str | None = None, search_id: int | None = None,
              regiao: str | None = None, bairros: str | None = None,
              bbox: str | None = None, order: str | None = None,
+             favorites: bool = False,
              only_new: bool = False, limit: int = 120, offset: int = 0):
     q = {"max_total": max_total, "min_bedrooms": min_bedrooms,
          "min_parking": min_parking, "portal": portal, "bairro": bairro,
          "search_id": search_id, "regiao": regiao, "bairros": bairros, "bbox": bbox,
-         "order": order or "nearest",
+         "order": order or "nearest", "favorites": favorites,
          "only_new": only_new, "limit": limit, "offset": offset}
     total, items = db.query_listings(q)
     return {"count": total, "items": items}
@@ -228,6 +229,17 @@ def listing(lid: int):
     if not r:
         raise HTTPException(404, "anuncio nao encontrado")
     return dict(r)
+
+
+@app.post("/api/listings/{lid}/favorite")
+def toggle_favorite(lid: int, x_api_key: str | None = Header(None)):
+    """Favorita/desfavorita (inclui duplicados do mesmo imovel entre portais)."""
+    guard(x_api_key)
+    r = db.toggle_favorite(lid)
+    if r is None:
+        raise HTTPException(404, "anuncio nao encontrado")
+    favorited, ids = r
+    return {"favorited": favorited, "ids": ids}
 
 
 @app.get("/api/searches")
