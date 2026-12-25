@@ -108,6 +108,7 @@
     section{display:flex;flex-direction:column;flex:1;min-height:0}
     #view-toggle{display:flex;gap:8px;padding:10px 12px 0;flex:none}
     #view-toggle button{flex:1;padding:9px;background:var(--card);color:var(--txt);border:1px solid var(--line)}
+    #vt-map,#vt-favs{flex:0 0 58px;font-size:19px;line-height:1;padding:9px 0}
     #view-toggle button.on{background:var(--acc);color:#052e16;border-color:var(--acc)}
     #pager{display:flex;flex-direction:row;flex:1;min-height:0;overflow:hidden}
     #map-view{display:none}
@@ -172,7 +173,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v6</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v7</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -181,7 +182,8 @@
   <section>
     <div id="view-toggle">
       <button id="vt-cards" class="on">Anúncios</button>
-      <button id="vt-map">Mapa</button>
+      <button id="vt-map" aria-label="Mapa" title="Mapa">🗺</button>
+      <button id="vt-favs" aria-label="Favoritos" title="Favoritos">★</button>
     </div>
     <div id="pager">
       <div id="cards-view">
@@ -330,10 +332,7 @@ async function loadSources(){
 }
 // favoritos: persistentes no servidor (limpar filtros NAO apaga)
 let favMode=false;
-$('btn-favs').onclick=()=>{
-  favMode=!favMode;
-  $('btn-favs').classList.toggle('on',favMode);
-  load();};
+$('btn-favs').onclick=()=>setTab(favMode?'anuncios':'favoritos');
 window.toggleFav=async(id,btn)=>{
   try{
     const r=await (await apiFetch(`/api/listings/${id}/favorite`,{method:'POST'})).json();
@@ -348,14 +347,23 @@ window.toggleFav=async(id,btn)=>{
 // telas do mobile: padrao so anuncios; arrastar para o lado mostra o mapa
 function setView(showMap){
   $('pager').classList.toggle('show-map',!!showMap);
-  $('vt-cards').classList.toggle('on',!showMap);
-  $('vt-map').classList.toggle('on',!!showMap);
   if(showMap){ensureMap();
     requestAnimationFrame(()=>map&&map.invalidateSize());
     setTimeout(()=>map&&map.invalidateSize(),350);}
 }
-$('vt-cards').onclick=()=>setView(false);
-$('vt-map').onclick=()=>setView(true);
+// abas: anuncios (texto) | mapa (icone) | favoritos (icone) — cada uma abre seu conteudo
+function setTab(tab){
+  favMode=(tab==='favoritos');
+  $('btn-favs').classList.toggle('on',favMode);
+  $('vt-cards').classList.toggle('on',tab==='anuncios');
+  $('vt-map').classList.toggle('on',tab==='mapa');
+  $('vt-favs').classList.toggle('on',tab==='favoritos');
+  setView(tab==='mapa');
+  load();
+}
+$('vt-cards').onclick=()=>setTab('anuncios');
+$('vt-map').onclick=()=>setTab('mapa');
+$('vt-favs').onclick=()=>setTab('favoritos');
 let _tsX=null,_tsY=null;
 $('pager').addEventListener('touchstart',e=>{
   if(e.touches.length!==1||e.target.closest('#map')){_tsX=null;return;}
@@ -364,7 +372,7 @@ $('pager').addEventListener('touchend',e=>{
   if(_tsX==null)return;
   const t=e.changedTouches[0],dx=t.clientX-_tsX,dy=t.clientY-_tsY;
   _tsX=null;
-  if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5)setView(dx<0);
+  if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5)setTab(dx<0?'mapa':'anuncios');
 },{passive:true});
 // menu de filtros (mobile): abre/fecha o drawer lateral
 function openFilters(){$('filters').classList.add('open');$('drawer-scrim').classList.add('show');}
@@ -510,6 +518,7 @@ function restore(){
   if(st.order)$('f-order').value=st.order;
   if(st.radius)$('f-radius').value=st.radius;
   favMode=!!st.favMode; $('btn-favs').classList.toggle('on',favMode);
+  $('vt-favs').classList.toggle('on',favMode); $('vt-cards').classList.toggle('on',!favMode);
   setCheckedBairros(st.bairros||[]);
   if(st.regiao)$('f-regiao').value=st.regiao;
   bbox=st.bbox||null; drawRect('#22c55e');
