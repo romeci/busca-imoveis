@@ -159,6 +159,22 @@ except ImportError:
     import bairros_poa
 
 
+CENTRO_HISTORICO = (-30.0285, -51.2245)  # Praca da Matriz, Centro Historico
+
+
+def dist_centro_km(l):
+    import math
+    lat, lon = l.get("lat"), l.get("lon")
+    if lat is None or lon is None:
+        return None
+    la1, lo1 = CENTRO_HISTORICO
+    p1, p2 = math.radians(la1), math.radians(lat)
+    dphi = math.radians(lat - la1)
+    dl = math.radians(lon - lo1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return round(6371 * 2 * math.asin(math.sqrt(a)), 2)
+
+
 def parse_bbox(v):
     if not v:
         return None
@@ -268,6 +284,10 @@ def query_listings(q):
                 groups[k] = dict(r); groups[k]["portais"] = [r["source"]]; order.append(k)
             else:
                 groups[k]["portais"].append(r["source"])
+                if groups[k].get("lat") is None and r.get("lat") is not None:
+                    groups[k]["lat"], groups[k]["lon"] = r["lat"], r["lon"]
+                if not groups[k].get("photo") and r.get("photo"):
+                    groups[k]["photo"] = r["photo"]
         else:
             groups[f"id{r['id']}"] = dict(r); groups[f"id{r['id']}"]["portais"] = [r["source"]]
             order.append(f"id{r['id']}")
@@ -278,6 +298,16 @@ def query_listings(q):
         g["furnished"] = bool(g.get("furnished"))
         g["is_new"] = (g.get("first_seen") or "")[:10] == now()[:10]
         out.append(g)
+    for g in out:
+        g["dist_centro_km"] = dist_centro_km(g)
+    ordem = q.get("order") or "nearest"  # padrao: mais perto do Centro Historico
+    if ordem == "price":
+        out.sort(key=lambda g: (g["total_cost"] is None, g["total_cost"] or 0))
+    elif ordem == "new":
+        out.sort(key=lambda g: g.get("first_seen") or "", reverse=True)
+    else:
+        out.sort(key=lambda g: (g["dist_centro_km"] is None, g["dist_centro_km"] or 0,
+                                g["total_cost"] is None, g["total_cost"] or 0))
     return out[offset:offset + limit]
 
 

@@ -190,11 +190,12 @@ def listings(max_total: float | None = None, min_bedrooms: int | None = None,
              min_parking: int | None = None, portal: str | None = None,
              bairro: str | None = None, search_id: int | None = None,
              regiao: str | None = None, bairros: str | None = None,
-             bbox: str | None = None,
+             bbox: str | None = None, order: str | None = None,
              only_new: bool = False, limit: int = 120, offset: int = 0):
     q = {"max_total": max_total, "min_bedrooms": min_bedrooms,
          "min_parking": min_parking, "portal": portal, "bairro": bairro,
          "search_id": search_id, "regiao": regiao, "bairros": bairros, "bbox": bbox,
+         "order": order or "nearest",
          "only_new": only_new, "limit": limit, "offset": offset}
     items = db.query_listings(q)
     return {"count": len(items), "items": items}

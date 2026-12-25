@@ -67,7 +67,7 @@ def quintoandar(search):
     if qs:
         url += "?" + "&".join(qs)
     houses_all = {}
-    for pag in range(1, 4):  # ate 3 paginas (~24/pagina)
+    for pag in range(1, 6):  # ate 5 paginas (~24/pagina, mescladas e deduplicadas)
         u = url + (("&" if "?" in url else "?") + f"page={pag}") if pag > 1 else url
         code, html = fetch(u)
         if code == 403:
@@ -264,7 +264,7 @@ def vivareal(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("vivareal", url, paginas=3)
+    return jsonld_connector("vivareal", url, paginas=5)
 
 
 def zap(search):
@@ -279,7 +279,7 @@ def zap(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("zap", url, paginas=3)
+    return jsonld_connector("zap", url, paginas=5)
 
 
 def imovelweb(search):
@@ -291,25 +291,20 @@ def imovelweb(search):
 def auxiliadora(search):
     cidade, uf = slug(search.get("cidade", "Porto Alegre")), (search.get("uf") or "rs").lower()
     return jsonld_connector("auxiliadora",
-                            f"https://www.auxiliadorapredial.com.br/alugar/residencial/{uf}+{cidade}")
+                            f"https://www.auxiliadorapredial.com.br/alugar/residencial/{uf}+{cidade}",
+                            paginas=3)
 
 
 # ------------------------------------------------------------- Chaves na Mao
-def chavesnamao(search):
-    cidade, uf = slug(search.get("cidade", "Porto Alegre")), (search.get("uf") or "rs").lower()
-    url = f"https://www.chavesnamao.com.br/imoveis-para-alugar/{uf}-{cidade}/"
-    code, html = fetch(url)
-    if code == 403:
-        return [], "blocked", "Chaves na Mao bloqueou o acesso automatizado (403)"
-    if code != 200 or not html:
-        return [], "error", f"HTTP {code}"
+def _cnm_page(html, uf, cidade, search, seen):
+    # NB: dedup local aqui; `seen` global e do wrapper (nao compartilhar!)
     body = re.sub(r"<script.*?</script>", "", html, flags=re.S)
-    out, seen = [], set()
+    out, local = [], set()
     for mm in re.finditer(r'href="(/imovel/[^"]*?/id-(\d+)/)"', body):
         href, ext = mm.group(1), mm.group(2)
-        if ext in seen:
+        if ext in local:
             continue
-        seen.add(ext)
+        local.add(ext)
         win = body[max(0, mm.start() - 600): mm.start() + 2600]
         prices = [num(p.replace(".", "").replace(",", ".")) for p in
                   re.findall(r"R\$\s*([\d.,]+)", re.sub(r"<!--[^>]*-->", "", win))]
@@ -334,6 +329,28 @@ def chavesnamao(search):
             "bairro": bairro, "endereco": None, "cidade": search.get("cidade"),
             "lat": None, "lon": None, "tipo": None, "furnished": False,
         })
+    return out
+
+
+def chavesnamao(search):
+    cidade, uf = slug(search.get("cidade", "Porto Alegre")), (search.get("uf") or "rs").lower()
+    base = f"https://www.chavesnamao.com.br/imoveis-para-alugar/{uf}-{cidade}/"
+    out, seen = [], set()
+    for pag in range(1, 4):
+        u = base + (f"?pagina={pag}" if pag > 1 else "")
+        code, html = fetch(u)
+        if code == 403:
+            if pag == 1:
+                return [], "blocked", "Chaves na Mao bloqueou o acesso automatizado (403)"
+            break
+        if code != 200 or not html:
+            if pag == 1:
+                return [], "error", f"HTTP {code}"
+            break
+        for o in _cnm_page(html, uf, cidade, search, seen):
+            if o["external_id"] in seen:
+                continue
+            seen.add(o["external_id"]); out.append(o)
     return out, "ok", f"{len(out)} anuncios"
 
 

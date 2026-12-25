@@ -88,6 +88,13 @@
     <div><h2>Portais</h2><div class="portals" id="f-portals"></div></div>
     <label style="display:flex;gap:8px;align-items:center;color:var(--txt)">
       <input type="checkbox" id="f-new"> Somente novos de hoje</label>
+    <div><label>Ordenar por</label>
+      <select id="f-order">
+        <option value="nearest">Mais perto do Centro Historico (padrao)</option>
+        <option value="price">Menor preco total</option>
+        <option value="new">Mais novos primeiro</option>
+      </select>
+    </div>
     <button id="btn-run">Buscar agora nos portais</button>
     <button class="ghost" id="btn-save">Salvar filtros + regiao do mapa como busca</button>
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
@@ -118,17 +125,31 @@ let bbox=null, rect=null, drawing=false, startPt=null;
 const map=L.map('map',{scrollWheelZoom:false,doubleClickZoom:false,zoomControl:true}).setView([-30.0346,-51.2177],12);
 const markers=L.layerGroup().addTo(map); const markerById={}; let currentItems=[];
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
-map.on('mousedown',e=>{if(drawing){startPt=e.latlng;map.dragging.disable();}});
-map.on('mouseup',e=>{
-  map.dragging.enable();
-  if(drawing&&startPt){
-  const b={min_lat:Math.min(startPt.lat,e.latlng.lat),max_lat:Math.max(startPt.lat,e.latlng.lat),
-           min_lon:Math.min(startPt.lng,e.latlng.lng),max_lon:Math.max(startPt.lng,e.latlng.lng)};
-  bbox=b; if(rect)map.removeLayer(rect);
-  rect=L.rectangle([[b.min_lat,b.min_lon],[b.max_lat,b.max_lon]],{color:'#22c55e'}).addTo(map);
-  $('bbox-label').textContent=b.min_lat.toFixed(3)+'..'+b.max_lat.toFixed(3)+' / '+b.min_lon.toFixed(3)+'..'+b.max_lon.toFixed(3);
-  drawing=false;startPt=null;load();}});
-$('btn-draw').onclick=()=>{drawing=true;$('bbox-label').textContent='arraste no mapa para desenhar…';};
+let preview=null;
+function setDraw(on){
+  drawing=on;
+  if(on){map.dragging.disable();map.getContainer().style.cursor='crosshair';
+    $('btn-draw').textContent='Cancelando… clique de novo ou ESC';}
+  else{map.dragging.enable();map.getContainer().style.cursor='';
+    $('btn-draw').textContent='Desenhar regiao';}
+}
+function finishDraw(cancel){
+  if(!drawing||!startPt)return;
+  const b=(preview&&!cancel)?preview.getBounds():null;
+  if(preview){map.removeLayer(preview);preview=null;}
+  startPt=null;setDraw(false);
+  if(cancel||!b)return;
+  bbox={min_lat:b.getSouth(),max_lat:b.getNorth(),min_lon:b.getWest(),max_lon:b.getEast()};
+  drawRect('#22c55e');load();
+}
+map.on('mousedown',e=>{if(!drawing)return;startPt=e.latlng;
+  if(preview)map.removeLayer(preview);
+  preview=L.rectangle([e.latlng,e.latlng],{color:'#22c55e',weight:2,dashArray:'6 4'}).addTo(map);});
+map.on('mousemove',e=>{if(drawing&&startPt&&preview)preview.setBounds([startPt,e.latlng]);});
+map.on('mouseup',()=>finishDraw(false));
+window.addEventListener('mouseup',()=>{if(drawing&&startPt)finishDraw(false);});
+window.addEventListener('keydown',e=>{if(e.key==='Escape')finishDraw(true);});
+$('btn-draw').onclick=()=>setDraw(!drawing);
 $('btn-clearbbox').onclick=()=>{bbox=null;if(rect)map.removeLayer(rect);rect=null;
   $('bbox-label').textContent='nenhuma (cidade inteira)';load();};
 // portais checkboxes
@@ -220,7 +241,9 @@ function card(l){
   const brk=(l.rent!=null||l.condo_iptu!=null||l.condo!=null)
     ? `<div class="break">Aluguel ${brl(l.rent)} · Cond+IPTU ${brl(l.condo_iptu??((l.condo||0)+(l.iptu||0)||null))}</div>`:'';
   const meta=[l.bedrooms!=null?l.bedrooms+' quartos':null,l.bathrooms!=null?l.bathrooms+' banh.':null,
-              l.parking!=null?l.parking+' vagas':null,l.area?l.area+' m²':null,l.bairro,l.furnished?'mobiliado':null]
+              l.parking!=null?l.parking+' vagas':null,l.area?l.area+' m²':null,l.bairro,
+              l.dist_centro_km!=null?('a '+String(l.dist_centro_km).replace('.',',')+' km do Centro Historico'):null,
+              l.furnished?'mobiliado':null]
              .filter(Boolean).join(' · ');
   return `<article class=card>${foto}<div class=body>
     <div>${l.is_new?'<span class="badge new">NOVO</span> ':''}${(l.portais||[l.source]).map(p=>`<span class="badge src">${PORTALS[p]||p}</span>`).join(' ')}</div>
@@ -259,7 +282,7 @@ function persist(){
   const st={search_id:$('f-search').value||'',max:$('f-max').value,bed:$('f-bed').value,
     park:$('f-park').value,bairros:checkedBairros(),regiao:$('f-regiao').value,bbox:bbox||null,
     portals:[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value),
-    only_new:$('f-new').checked};
+    only_new:$('f-new').checked,order:$('f-order').value};
   try{localStorage.setItem(LSKEY,JSON.stringify(st));}catch(e){}
 }
 function drawRect(color){
@@ -274,6 +297,7 @@ function restore(){
   $('f-max').value=st.max||'';$('f-bed').value=st.bed||'';$('f-park').value=st.park||'';
   document.querySelectorAll('#f-portals input').forEach(i=>i.checked=(st.portals||[]).includes(i.value));
   $('f-new').checked=!!st.only_new;
+  if(st.order)$('f-order').value=st.order;
   setCheckedBairros(st.bairros||[]);
   if(st.regiao)$('f-regiao').value=st.regiao;
   bbox=st.bbox||null; drawRect('#22c55e');
@@ -298,6 +322,7 @@ async function load(){
   if(bbox)qs.set('bbox',`${bbox.min_lat},${bbox.max_lat},${bbox.min_lon},${bbox.max_lon}`);
   const selP=[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value);
   if(selP.length&&selP.length<Object.keys(PORTALS).length)qs.set('portal',selP.join(','));
+  qs.set('order',$('f-order').value||'nearest');
   if($('f-new').checked)qs.set('only_new','true');
   const grid=$('grid');grid.className='loading';grid.textContent='Buscando…';
   try{
