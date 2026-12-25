@@ -62,7 +62,7 @@
   .btn-label{display:none}
   #map{flex:1;height:auto;min-height:0;border:0;border-radius:0}
   .maphint{display:none}
-  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));gap:14px;padding:16px;flex:1;overflow-y:auto;min-height:0;align-content:start}
+  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));grid-auto-rows:max-content;gap:14px;padding:16px;flex:1;overflow-y:auto;min-height:0;align-content:start}
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
   .card img{width:100%;height:165px;object-fit:cover;background:#1e293b}
   .card .ph{height:165px;display:grid;place-items:center;color:var(--mut);background:#1e293b;font-size:13px}
@@ -174,7 +174,6 @@
 <header>
   <button id="btn-filters">Filtros</button>
   <h1>Busca de Imoveis <small>Aluguel em Porto Alegre e regiao — custo total: aluguel + condominio + IPTU</small></h1>
-  <button id="btn-install" class="ghost" hidden style="padding:8px 14px">Instalar app</button>
   <button id="btn-favs" class="ghost" style="padding:8px 14px">♥ Favoritos (<span id="fav-count">0</span>)</button>
   <div class="stats">
     <span><b id="st-total">–</b> anuncios</span>
@@ -217,7 +216,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v28</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v29</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -306,15 +305,7 @@ window.addEventListener('keydown',e=>{if(e.key==='Escape')finishDraw(true);});
 $('btn-draw').onclick=()=>{ensureMap();setDraw(!drawing);};
 $('btn-clearbbox').onclick=()=>{bbox=null;if(rect)map.removeLayer(rect);rect=null;
   $('bbox-label').textContent='nenhuma (cidade inteira)';load();};
-// PWA: instalar + service worker
-let deferredInstall=null;
-window.addEventListener('beforeinstallprompt',e=>{
-  e.preventDefault(); deferredInstall=e; $('btn-install').hidden=false;});
-$('btn-install').onclick=async()=>{
-  if(!deferredInstall)return;
-  deferredInstall.prompt();
-  await deferredInstall.userChoice; deferredInstall=null; $('btn-install').hidden=true;};
-window.addEventListener('appinstalled',()=>{$('btn-install').hidden=true;});
+// PWA: service worker (instalacao fica no menu do navegador, sem botao proprio)
 if('serviceWorker' in navigator){
   window.addEventListener('load',async()=>{
     try{
