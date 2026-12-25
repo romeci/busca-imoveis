@@ -273,7 +273,8 @@ def query_listings(q):
     if q.get("search_id"):
         s = get_search(q["search_id"])
         if s:
-            bbox = bbox or s.get("bbox")
+            # bbox de buscas salvas nao filtra mais (mapa limpo; regiao
+            # se define pelos bairros). Parametro bbox explicito segue valendo.
             if not sel_keys and s.get("bairros"):
                 sel_keys = {bairros_poa.bairro_key(b) for b in s["bairros"].split(",") if b.strip()}
     if sel_keys or bbox:

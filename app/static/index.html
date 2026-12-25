@@ -44,6 +44,7 @@
   #mapwrap{order:-1;padding:16px 16px 0}
   #cards-view,#map-view{display:contents}
   #map-actions{display:contents}
+  #btn-draw,#btn-clearbbox{display:none}
   .map-btn{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;font-size:12px}
   #f-radius{width:auto;padding:4px 6px;font-size:12px;display:inline-block}
   #map{height:320px;border-radius:14px;border:1px solid var(--line)}
@@ -188,7 +189,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v18</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v19</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -459,9 +460,8 @@ $('f-search').onchange=async()=>{
   if(s){$('f-max').value=s.max_total||'';$('f-bed').value=s.min_bedrooms||'';
         $('f-park').value=s.min_parking||'';
         setCheckedBairros((s.bairros||'').split(',').map(x=>x.trim()).filter(Boolean));
-    if(s.bbox){bbox=s.bbox;ensureMap();drawRect('#38bdf8');
-      if(rect&&window.innerWidth>900)map.fitBounds(rect.getBounds());
-      $('bbox-label').textContent='busca salva: '+s.nome;}}
+    bbox=null;
+    if(s)$('bbox-label').textContent='busca salva: '+s.nome;}
   load();};
 // cards
 const brl=v=>v==null?'—':'R$ '+Number(v).toLocaleString('pt-BR',{maximumFractionDigits:0});
@@ -521,6 +521,7 @@ function persist(){
   try{localStorage.setItem(LSKEY,JSON.stringify(st));}catch(e){}
 }
 function drawRect(color){
+  return; // mapa limpo: regiao se define pelos filtros, sem retangulo desenhado
   if(!map)return;
   if(rect){map.removeLayer(rect);rect=null;}
   if(!bbox)return;
@@ -539,7 +540,7 @@ function restore(){
   $('vt-favs').classList.toggle('on',favMode); $('vt-cards').classList.toggle('on',!favMode);
   setCheckedBairros(st.bairros||[]);
   if(st.regiao)$('f-regiao').value=st.regiao;
-  bbox=st.bbox||null; drawRect('#22c55e');
+  bbox=null; // retangulo de regiao removido: filtros de regiao/bairros bastam
   if(st.search_id&&[...$('f-search').options].some(o=>o.value===st.search_id))$('f-search').value=st.search_id;
   return true;
 }
