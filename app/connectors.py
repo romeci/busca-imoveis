@@ -5,10 +5,17 @@ status: "ok" | "blocked" (403/anti-bot) | "error".
 Nunca tenta contornar protecao anti-bot: se o portal bloqueia, reporta.
 """
 import json
+import os
 import re
 import unicodedata
 import urllib.request
 import urllib.error
+
+# Proxy opcional (ex.: http://100.x.x.x:8899 do MacBook via Tailscale) para
+# portais que bloqueiam o IP de datacenter do servidor. Vazio = direto.
+PROXY_URL = os.environ.get("PROXY_URL", "")
+_OPENER = (urllib.request.build_opener(urllib.request.ProxyHandler(
+    {"http": PROXY_URL, "https": PROXY_URL})) if PROXY_URL else None)
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
@@ -25,7 +32,8 @@ def fetch(url: str):
         "User-Agent": UA, "Accept-Language": "pt-BR,pt;q=0.9",
         "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
     try:
-        with urllib.request.urlopen(req, timeout=25) as r:
+        abrir = _OPENER.open if _OPENER else urllib.request.urlopen
+        with abrir(req, timeout=25) as r:
             return r.status, r.read().decode("utf-8", "ignore")
     except urllib.error.HTTPError as e:
         return e.code, ""
