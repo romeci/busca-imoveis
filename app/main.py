@@ -155,6 +155,7 @@ def fees_enricher():
     while True:
         try:
             lote = db.pending_fees(25)
+            algum_ok = False
             for l in lote:
                 condo, iptu, total, parking = enrich_fees(l["url"], l["source"])
                 if parking is None and l["source"] in ("vivareal", "zap"):
@@ -168,10 +169,13 @@ def fees_enricher():
                         condo2, iptu2, total2, parking2 = enrich_fees(sib["url"], sib["source"])
                         if parking2 is not None:
                             condo, iptu, total, parking = condo2, iptu2, total2, parking2
+                if condo is None and iptu is None and parking is None:
+                    continue  # detalhe bloqueado/falhou: nao gasta tentativa
+                algum_ok = True
                 db.mark_fees(l["id"], condo, iptu, total, parking)
                 time.sleep(1.0)
-            if not lote:
-                time.sleep(60)
+            if not lote or not algum_ok:
+                time.sleep(30 if lote else 60)
         except Exception:
             time.sleep(60)
 
