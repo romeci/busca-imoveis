@@ -376,7 +376,7 @@ def pending_fees(limit=15):
             "     WHERE d.external_id=listings.external_id AND d.source!=listings.source"
             "     AND d.parking IS NULL))"
             " OR (source IN ('vivareal','zap') AND parking_checked<3))"
-            "ORDER BY first_seen DESC LIMIT ?", (limit,))]
+            "ORDER BY (parking IS NULL) ASC, first_seen DESC LIMIT ?", (limit,))]
 
 
 def mark_fees(lid, condo, iptu, total, parking=None):
