@@ -69,8 +69,11 @@
   .fav-btn-txt{background:#fff;border:1px solid #cbd5e1;border-radius:8px;color:#0f172a;
     padding:6px 12px;font-weight:700;cursor:pointer;margin-top:8px}
   .fav-btn-txt.on{color:#dc2626;border-color:#dc2626}
-  .card a{margin-top:auto;color:var(--acc2);text-decoration:none;font-weight:600;font-size:14px}
-  .card a:hover{text-decoration:underline}
+  .card-actions{display:flex;gap:10px;margin-top:auto;padding-top:10px}
+  .act-btn{width:42px;height:42px;margin:0;border-radius:999px;display:inline-flex;
+    align-items:center;justify-content:center;background:var(--card);
+    border:1px solid var(--line);color:var(--txt);text-decoration:none;cursor:pointer;padding:0}
+  .act-btn:hover{border-color:var(--acc2);color:var(--acc2)}
   .pin-price{background:#16a34a;color:#fff;border:2px solid #052e16;border-radius:99px;
     padding:2px 9px;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.45)}
   .pop{width:230px;color:#111}
@@ -189,7 +192,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v19</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v20</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -482,8 +485,10 @@ function card(l){
     <div class=price>${brl(l.total_cost)} <small>/mes${l.total_cost==null?' (sem preco total)':''}</small></div>
     ${brk}<div class=meta>${meta}</div>
     <div style="font-size:13px;color:var(--mut)">${l.endereco||l.title||''}</div>
-    ${l.lat!=null?`<button class="ghost" style="align-self:flex-start;padding:6px 12px;font-size:13px" onclick="flyTo(${l.id})">Ver no mapa</button>`:''}
-    <a href="${l.url||'#'}" target="_blank" rel="noopener">Ver no portal →</a></div></article>`;
+    <div class="card-actions">
+      ${l.lat!=null?`<button class="act-btn" onclick="flyTo(${l.id})" title="Ver no mapa" aria-label="Ver no mapa"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></button>`:''}
+      <a class="act-btn" href="${l.url||'#'}" target="_blank" rel="noopener" title="Ver no portal" aria-label="Ver no portal"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+    </div></div></article>`;
 }
 function popupHtml(l){
   const foto=l.photo?`<img referrerpolicy="no-referrer" src="${l.photo}" alt="" onerror="this.remove()">`:'';
@@ -509,6 +514,7 @@ function plotMarkers(items){
 window.flyTo=id=>{
   const l=currentItems.find(x=>x.id===id); if(!l||l.lat==null)return;
   ensureMap(); setView(true);
+  $('vt-map').classList.add('on'); $('vt-cards').classList.remove('on'); $('vt-favs').classList.remove('on');
   setTimeout(()=>{map.flyTo([l.lat,l.lon],15,{duration:.8});
     setTimeout(()=>markerById[id]&&markerById[id].openPopup(),850);},380);};
 // persistencia dos filtros no navegador (ate limpar)
