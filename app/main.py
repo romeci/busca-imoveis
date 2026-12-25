@@ -266,6 +266,31 @@ def listings(max_total: float | None = None, min_bedrooms: int | None = None,
     return {"count": total, "items": items}
 
 
+@app.get("/api/export")
+def export_rows(limit: int = 5000):
+    """Linhas cruas ativas (para carga inicial entre ambientes)."""
+    with db.conn() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT * FROM listings WHERE active=1 ORDER BY id LIMIT ?", (min(limit, 20000),))]
+    return {"count": len(rows), "listings": rows}
+
+
+@app.post("/api/ingest")
+async def ingest(request: Request, x_api_key: str | None = Header(None)):
+    """Upsert em lote de anuncios vindos de outro ambiente (carga inicial)."""
+    guard(x_api_key)
+    data = await request.json()
+    listings = data.get("listings") or []
+    if not isinstance(listings, list):
+        raise HTTPException(400, "listings deve ser lista")
+    total = 0
+    novos = 0
+    for i in range(0, len(listings), 200):
+        f, n = db.upsert_many(listings[i:i + 200])
+        total += f; novos += n
+    return {"ingested": total, "new": novos}
+
+
 @app.get("/api/listings/{lid}")
 def listing(lid: int):
     with db.conn() as c:
