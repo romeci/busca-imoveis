@@ -71,12 +71,11 @@
   .fav-btn-txt.on{color:#dc2626;border-color:#dc2626}
   .card{scroll-margin-top:90px}
   .card.highlight{outline:3px solid var(--acc2);outline-offset:-3px}
-  .card-actions{display:flex;gap:10px;margin-top:auto;padding-top:10px}
-  .act-btn{width:42px;height:42px;margin:0;border-radius:999px;display:inline-flex;
+  .card-actions{display:flex;gap:12px;align-items:center;margin-top:auto;padding-top:10px}
+  .act-btn{width:40px;height:40px;margin:0;border-radius:999px;display:inline-flex;flex:none;
     align-items:center;justify-content:center;background:var(--card);
     border:1px solid var(--line);color:var(--txt);text-decoration:none;cursor:pointer;padding:0}
   .act-btn:hover{border-color:var(--acc2);color:var(--acc2)}
-  .act-btn.share-btn{width:36px;height:36px}
   .pin-price{background:#16a34a;color:#fff;border:2px solid #052e16;border-radius:99px;
     padding:2px 9px;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.45)}
   .pop{width:230px;color:#111}
@@ -195,7 +194,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v24</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v25</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -520,8 +519,8 @@ function card(l){
     <div style="font-size:13px;color:var(--mut)">${l.endereco||l.title||''}</div>
     <div class="card-actions">
       <a class="act-btn" href="${l.url||'#'}" target="_blank" rel="noopener" title="Ver no portal" aria-label="Ver no portal"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
-      ${l.lat!=null?`<button class="act-btn" onclick="flyTo(${l.id})" title="Ver no mapa" aria-label="Ver no mapa"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></button>`:''}
-      <button class="act-btn share-btn" onclick="shareListing(${l.id})" title="Compartilhar" aria-label="Compartilhar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></button>
+      ${l.lat!=null?`<button class="act-btn" onclick="flyTo(${l.id})" title="Ver no mapa" aria-label="Ver no mapa"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></button>`:''}
+      <button class="act-btn" onclick="shareListing(${l.id})" title="Compartilhar" aria-label="Compartilhar"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></button>
     </div></div></article>`;
 }
 function popupHtml(l){
