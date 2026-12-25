@@ -27,12 +27,12 @@ def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
 
 
-def fetch(url: str):
+def fetch(url: str, proxy: bool = False):
     req = urllib.request.Request(url, headers={
         "User-Agent": UA, "Accept-Language": "pt-BR,pt;q=0.9",
         "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
     try:
-        abrir = _OPENER.open if _OPENER else urllib.request.urlopen
+        abrir = _OPENER.open if (proxy and _OPENER) else urllib.request.urlopen
         with abrir(req, timeout=25) as r:
             return r.status, r.read().decode("utf-8", "ignore")
     except urllib.error.HTTPError as e:
@@ -240,12 +240,15 @@ def _parking_from_dom(html, listings):
     return listings
 
 
-def jsonld_connector(source, url, paginas=1, param_pagina="pagina"):
+def jsonld_connector(source, url, paginas=1, param_pagina="pagina", proxy=False):
     """Busca 1..paginas do portal, mescla e deduplica; anexa vagas do DOM."""
+    import time as _t
     ded, seen, status, msg = [], set(), "ok", ""
     for pag in range(1, paginas + 1):
+        if pag > 1 and proxy:
+            _t.sleep(3)  # IP residencial compartilhado: espacar para nao levar rate-limit
         u = url + (("&" if "?" in url else "?") + f"{param_pagina}={pag}") if pag > 1 else url
-        code, html = fetch(u)
+        code, html = fetch(u, proxy=proxy)
         if code == 403:
             if pag == 1:
                 return [], "blocked", "Portal bloqueou o acesso automatizado (403/Cloudflare)"
@@ -280,7 +283,7 @@ def vivareal(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("vivareal", url, paginas=5)
+    return jsonld_connector("vivareal", url, paginas=(3 if PROXY_URL else 5), proxy=True)
 
 
 def zap(search):
@@ -295,13 +298,14 @@ def zap(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("zap", url, paginas=5)
+    return jsonld_connector("zap", url, paginas=(3 if PROXY_URL else 5), proxy=True)
 
 
 def imovelweb(search):
     cidade = slug(search.get("cidade", "Porto Alegre"))
     return jsonld_connector("imovelweb",
-                            f"https://www.imovelweb.com.br/imoveis-aluguel-{cidade}.html")
+                            f"https://www.imovelweb.com.br/imoveis-aluguel-{cidade}.html",
+                            proxy=True)
 
 
 def auxiliadora(search):
