@@ -335,10 +335,15 @@ async def scrape_run(request: Request, x_api_key: str | None = Header(None)):
         body = {}
     sid = body.get("search_id")
     targets = [db.get_search(sid)] if sid else [s for s in db.searches() if s.get("ativo")]
-    resumo = []
-    for s in targets:
-        if s:
-            resumo.append({"search_id": s["id"], "nome": s["nome"], "portals": run_search(s)})
+    # roda em thread: a varredura (1-2 min) nao trava mais a API/dashboard
+    import asyncio
+    def _trabalho():
+        resumo = []
+        for s in targets:
+            if s:
+                resumo.append({"search_id": s["id"], "nome": s["nome"], "portals": run_search(s)})
+        return resumo
+    resumo = await asyncio.to_thread(_trabalho)
     return {"runs": resumo}
 
 
