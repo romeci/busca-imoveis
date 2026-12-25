@@ -37,7 +37,11 @@
   .chip{font-size:12px;padding:4px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
   .chip.ok{color:#86efac;border-color:#166534}.chip.blocked{color:#fca5a5;border-color:#7f1d1d}
   .chip.error{color:#fdba74;border-color:#7c2d12}
-  #mapwrap{padding:16px 16px 0}
+  section{display:flex;flex-direction:column}
+  #view-toggle{display:none}
+  #pager{display:flex;flex-direction:column}
+  #mapwrap{order:-1;padding:16px 16px 0}
+  #cards-view,#map-view{display:contents}
   #map{height:320px;border-radius:14px;border:1px solid var(--line)}
   .maphint{font-size:12px;color:var(--mut);margin-top:6px}
   #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));gap:14px;padding:16px}
@@ -93,9 +97,15 @@
       z-index:1001;opacity:0;pointer-events:none;transition:opacity .25s}
     #drawer-scrim.show{opacity:1;pointer-events:auto}
     section{display:flex;flex-direction:column;flex:1;min-height:0}
-    #mapwrap{flex:none;padding:10px 12px 0}
-    #map{height:38dvh}
-    #grid{display:block;flex:1;overflow-y:auto;min-height:0;padding:12px}
+    #view-toggle{display:flex;gap:8px;padding:10px 12px 0;flex:none}
+    #view-toggle button{flex:1;padding:9px;background:var(--card);color:var(--txt);border:1px solid var(--line)}
+    #view-toggle button.on{background:var(--acc);color:#052e16;border-color:var(--acc)}
+    #pager{display:flex;flex:1;min-height:0;overflow:hidden;transition:transform .3s ease}
+    #pager.show-map{transform:translateX(-100%)}
+    #cards-view,#map-view{display:flex;flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden}
+    #map-view #mapwrap{order:0;flex:1;display:flex;flex-direction:column;min-height:0;padding:10px 12px 12px}
+    #map-view #map{flex:1;height:auto;min-height:0}
+    #cards-view #grid{display:block;flex:1;overflow-y:auto;min-height:0;padding:12px}
     #grid .card{margin-bottom:14px;height:auto}
   }
 </style>
@@ -154,23 +164,33 @@
     <button id="btn-ver-resultados">Ver resultados</button>
   </aside>
   <section>
-    <div id="mapwrap">
-      <div id="map"></div>
-      <div class="maphint">Pinos com preco = anuncios localizados — clique para pre-visualizar e abrir no portal. Zoom: pinca ou botoes +/−. Regiao: <span id="bbox-label">nenhuma (cidade inteira)</span>
-        <button class="ghost" id="btn-draw" style="padding:4px 10px;font-size:12px">Desenhar regiao</button>
-        <button class="ghost" id="btn-clearbbox" style="padding:4px 10px;font-size:12px">Limpar</button>
-        <button class="ghost" id="btn-geo" style="padding:4px 10px;font-size:12px">Minha localizacao</button>
-        <select id="f-radius" style="width:auto;padding:4px 6px;font-size:12px;display:inline-block">
-          <option value="1000">raio 1 km</option>
-          <option value="2000" selected>raio 2 km</option>
-          <option value="5000">raio 5 km</option>
-        </select>
-      </div>
+    <div id="view-toggle">
+      <button id="vt-cards" class="on">Anúncios</button>
+      <button id="vt-map">Mapa</button>
     </div>
-    <div id="grid" class="loading">Carregando anuncios…</div>
-    <div style="padding:0 16px 22px;display:flex;gap:12px;align-items:center">
-      <span id="pages-count" style="color:var(--mut);font-size:13px"></span>
-      <button id="btn-more" class="ghost" hidden>Carregar mais anúncios</button>
+    <div id="pager">
+      <div id="cards-view">
+        <div id="grid" class="loading">Carregando anuncios…</div>
+        <div style="padding:10px 16px 16px;display:flex;gap:12px;align-items:center;flex:none">
+          <span id="pages-count" style="color:var(--mut);font-size:13px"></span>
+          <button id="btn-more" class="ghost" hidden>Carregar mais anúncios</button>
+        </div>
+      </div>
+      <div id="map-view">
+        <div id="mapwrap">
+          <div id="map"></div>
+          <div class="maphint">Pinos com preco = anuncios localizados — clique para pre-visualizar e abrir no portal. Zoom: pinca ou botoes +/−. Regiao: <span id="bbox-label">nenhuma (cidade inteira)</span>
+            <button class="ghost" id="btn-draw" style="padding:4px 10px;font-size:12px">Desenhar regiao</button>
+            <button class="ghost" id="btn-clearbbox" style="padding:4px 10px;font-size:12px">Limpar</button>
+            <button class="ghost" id="btn-geo" style="padding:4px 10px;font-size:12px">Minha localizacao</button>
+            <select id="f-radius" style="width:auto;padding:4px 6px;font-size:12px;display:inline-block">
+              <option value="1000">raio 1 km</option>
+              <option value="2000" selected>raio 2 km</option>
+              <option value="5000">raio 5 km</option>
+            </select>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 </main>
@@ -285,6 +305,25 @@ async function loadSources(){
   $('st-total').textContent=st.total;$('st-new').textContent=st.novos_hoje;
   $('st-updated').textContent=st.ultimos_scrapes[0]?('atualizado '+new Date(st.ultimos_scrapes[0].ran_at).toLocaleString('pt-BR')):'';
 }
+// telas do mobile: padrao so anuncios; arrastar para o lado mostra o mapa
+function setView(showMap){
+  $('pager').classList.toggle('show-map',!!showMap);
+  $('vt-cards').classList.toggle('on',!showMap);
+  $('vt-map').classList.toggle('on',!!showMap);
+  if(showMap)setTimeout(()=>map.invalidateSize(),320);
+}
+$('vt-cards').onclick=()=>setView(false);
+$('vt-map').onclick=()=>setView(true);
+let _tsX=null,_tsY=null;
+$('pager').addEventListener('touchstart',e=>{
+  if(e.touches.length!==1||e.target.closest('#map')){_tsX=null;return;}
+  _tsX=e.touches[0].clientX;_tsY=e.touches[0].clientY;},{passive:true});
+$('pager').addEventListener('touchend',e=>{
+  if(_tsX==null)return;
+  const t=e.changedTouches[0],dx=t.clientX-_tsX,dy=t.clientY-_tsY;
+  _tsX=null;
+  if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5)setView(dx<0);
+},{passive:true});
 // menu de filtros (mobile): abre/fecha o drawer lateral
 function openFilters(){$('filters').classList.add('open');$('drawer-scrim').classList.add('show');}
 function closeFilters(){$('filters').classList.remove('open');$('drawer-scrim').classList.remove('show');
