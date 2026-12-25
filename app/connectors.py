@@ -334,7 +334,7 @@ def vivareal(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("vivareal", url, paginas=(2 if PROXY_URL else 5), proxy=True)
+    return jsonld_connector("vivareal", url, paginas=(3 if PROXY_URL else 5), proxy=True)
 
 
 def zap(search):
@@ -349,7 +349,7 @@ def zap(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("zap", url, paginas=(2 if PROXY_URL else 5), proxy=True)
+    return jsonld_connector("zap", url, paginas=(3 if PROXY_URL else 5), proxy=True)
 
 
 def _imovelweb_url(search):

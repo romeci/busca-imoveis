@@ -24,10 +24,10 @@ from fastapi.staticfiles import StaticFiles
 
 try:
     from . import db
-    from .connectors import CONNECTORS, LABELS, geocode, enrich_fees
+    from .connectors import CONNECTORS, LABELS, geocode, enrich_fees, PROXIES
 except ImportError:  # execucao direta (python main.py / testes)
     import db
-    from connectors import CONNECTORS, LABELS, geocode, enrich_fees
+    from connectors import CONNECTORS, LABELS, geocode, enrich_fees, PROXIES
 
 API_TOKEN = os.environ.get("API_TOKEN", "")
 INTERVALO = int(os.environ.get("SCRAPE_INTERVAL_MINUTES", "60"))
@@ -49,6 +49,8 @@ def run_search(search):
     portals = [p.strip() for p in (search.get("portals") or "").split(",") if p.strip()]
     resumo = []
     for src in portals:
+        if src == "zap" and PROXIES:
+            time.sleep(8)  # mesmo grupo/IP do VivaReal: respira entre um e outro
         fn = CONNECTORS.get(src)
         if not fn:
             continue
@@ -184,6 +186,8 @@ def fees_enricher():
                     time.sleep(1.0)
             if not lote or not algum_ok:
                 time.sleep(30 if lote else 60)
+            elif PROXIES:
+                time.sleep(20)  # nao disputar o IP residencial com a varredura
         except Exception:
             time.sleep(60)
 
