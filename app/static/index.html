@@ -103,8 +103,10 @@
     #pager{display:flex;flex:1;min-height:0;overflow:hidden;transition:transform .3s ease}
     #pager.show-map{transform:translateX(-100%)}
     #cards-view,#map-view{display:flex;flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden}
-    #map-view #mapwrap{order:0;flex:1;display:flex;flex-direction:column;min-height:0;padding:10px 12px 12px}
-    #map-view #map{flex:1;height:auto;min-height:0}
+    #map-view #mapwrap{order:0;flex:1;display:flex;flex-direction:column;min-height:0;padding:0;position:relative}
+    #map-view #map{flex:1;height:auto;min-height:0;border:0;border-radius:0}
+    #map-view .maphint{position:absolute;left:8px;right:8px;bottom:8px;z-index:1000;margin:0;
+      background:rgba(11,18,32,.88);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
     #cards-view #grid{display:block;flex:1;overflow-y:auto;min-height:0;padding:12px}
     #grid .card{margin-bottom:14px;height:auto}
   }
@@ -202,11 +204,23 @@ const apiFetch=(u,o={})=>fetch(u,{cache:'no-store',...o});
 const PORTALS={quintoandar:'QuintoAndar',vivareal:'VivaReal',zap:'ZAP',imovelweb:'ImovelWeb',
                auxiliadora:'Auxiliadora Predial',chavesnamao:'Chaves na Mao',guarida:'Guarida'};
 let bbox=null, rect=null, drawing=false, startPt=null;
-// mapa
-const map=L.map('map',{scrollWheelZoom:false,doubleClickZoom:false,zoomControl:true}).setView([-30.0346,-51.2177],12);
-const markers=L.layerGroup().addTo(map); const markerById={}; let currentItems=[];
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
-let preview=null;
+// mapa (criado so na 1a abertura da aba Mapa no celular: tamanho correto)
+let map=null, markers=null; const markerById={}; let currentItems=[]; let preview=null;
+function ensureMap(){
+  if(map)return map;
+  map=L.map('map',{scrollWheelZoom:false,doubleClickZoom:false,zoomControl:true}).setView([-30.0346,-51.2177],12);
+  markers=L.layerGroup().addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+  map.on('mousedown',e=>{if(!drawing)return;startPt=e.latlng;
+    if(preview)map.removeLayer(preview);
+    preview=L.rectangle([e.latlng,e.latlng],{color:'#22c55e',weight:2,dashArray:'6 4'}).addTo(map);});
+  map.on('mousemove',e=>{if(drawing&&startPt&&preview)preview.setBounds([startPt,e.latlng]);});
+  map.on('mouseup',()=>finishDraw(false));
+  if(currentItems.length)plotMarkers(currentItems);
+  if(bbox)drawRect('#22c55e');
+  setTimeout(()=>map&&map.invalidateSize(),60);
+  return map;
+}
 function setDraw(on){
   drawing=on;
   if(on){map.dragging.disable();map.getContainer().style.cursor='crosshair';
@@ -223,14 +237,9 @@ function finishDraw(cancel){
   bbox={min_lat:b.getSouth(),max_lat:b.getNorth(),min_lon:b.getWest(),max_lon:b.getEast()};
   drawRect('#22c55e');load();
 }
-map.on('mousedown',e=>{if(!drawing)return;startPt=e.latlng;
-  if(preview)map.removeLayer(preview);
-  preview=L.rectangle([e.latlng,e.latlng],{color:'#22c55e',weight:2,dashArray:'6 4'}).addTo(map);});
-map.on('mousemove',e=>{if(drawing&&startPt&&preview)preview.setBounds([startPt,e.latlng]);});
-map.on('mouseup',()=>finishDraw(false));
 window.addEventListener('mouseup',()=>{if(drawing&&startPt)finishDraw(false);});
 window.addEventListener('keydown',e=>{if(e.key==='Escape')finishDraw(true);});
-$('btn-draw').onclick=()=>setDraw(!drawing);
+$('btn-draw').onclick=()=>{ensureMap();setDraw(!drawing);};
 $('btn-clearbbox').onclick=()=>{bbox=null;if(rect)map.removeLayer(rect);rect=null;
   $('bbox-label').textContent='nenhuma (cidade inteira)';load();};
 // PWA: instalar + service worker
@@ -272,7 +281,7 @@ $('btn-geo').onclick=()=>{
     const r=+$('f-radius').value||2000;
     const dLat=r/111320, dLon=r/(111320*Math.cos(lat*Math.PI/180));
     bbox={min_lat:lat-dLat,max_lat:lat+dLat,min_lon:lon-dLon,max_lon:lon+dLon};
-    drawRect('#38bdf8');
+    ensureMap(); drawRect('#38bdf8');
     if(myMarker)map.removeLayer(myMarker);
     myMarker=L.circleMarker([lat,lon],{radius:9,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1})
       .addTo(map).bindPopup('Voce esta aqui').openPopup();
@@ -310,7 +319,9 @@ function setView(showMap){
   $('pager').classList.toggle('show-map',!!showMap);
   $('vt-cards').classList.toggle('on',!showMap);
   $('vt-map').classList.toggle('on',!!showMap);
-  if(showMap)setTimeout(()=>map.invalidateSize(),320);
+  if(showMap){ensureMap();
+    requestAnimationFrame(()=>map&&map.invalidateSize());
+    setTimeout(()=>map&&map.invalidateSize(),350);}
 }
 $('vt-cards').onclick=()=>setView(false);
 $('vt-map').onclick=()=>setView(true);
@@ -327,12 +338,12 @@ $('pager').addEventListener('touchend',e=>{
 // menu de filtros (mobile): abre/fecha o drawer lateral
 function openFilters(){$('filters').classList.add('open');$('drawer-scrim').classList.add('show');}
 function closeFilters(){$('filters').classList.remove('open');$('drawer-scrim').classList.remove('show');
-  setTimeout(()=>map.invalidateSize(),280);}
+  setTimeout(()=>{if(map)map.invalidateSize();},280);}
 $('btn-filters').onclick=openFilters;
 $('drawer-scrim').onclick=closeFilters;
 $('btn-close-filters').onclick=closeFilters;
 $('btn-ver-resultados').onclick=closeFilters;
-window.addEventListener('resize',()=>setTimeout(()=>map.invalidateSize(),200));
+window.addEventListener('resize',()=>setTimeout(()=>{if(map)map.invalidateSize();},200));
 // regioes e bairros (94 oficiais, agrupados por RGP)
 let totalBairros=0;
 async function loadBairros(){
@@ -430,6 +441,7 @@ function popupHtml(l){
     <a href="${l.url||'#'}" target="_blank" rel="noopener">Abrir no portal →</a></div>`;
 }
 function plotMarkers(items){
+  if(!map)return;
   markers.clearLayers(); for(const k in markerById)delete markerById[k];
   items.filter(l=>l.lat!=null&&l.lon!=null).forEach(l=>{
     const icon=L.divIcon({className:'',html:`<div class=pin-price>${brl(l.total_cost)}</div>`,iconSize:null});
@@ -439,8 +451,9 @@ function plotMarkers(items){
 }
 window.flyTo=id=>{
   const l=currentItems.find(x=>x.id===id); if(!l||l.lat==null)return;
-  map.flyTo([l.lat,l.lon],15,{duration:.8});
-  setTimeout(()=>markerById[id]&&markerById[id].openPopup(),850);};
+  ensureMap(); setView(true);
+  setTimeout(()=>{map.flyTo([l.lat,l.lon],15,{duration:.8});
+    setTimeout(()=>markerById[id]&&markerById[id].openPopup(),850);},380);};
 // persistencia dos filtros no navegador (ate limpar)
 const LSKEY='busca-imoveis-filtros-v1';
 function persist(){
@@ -451,6 +464,7 @@ function persist(){
   try{localStorage.setItem(LSKEY,JSON.stringify(st));}catch(e){}
 }
 function drawRect(color){
+  if(!map)return;
   if(rect){map.removeLayer(rect);rect=null;}
   if(!bbox)return;
   rect=L.rectangle([[bbox.min_lat,bbox.min_lon],[bbox.max_lat,bbox.max_lon]],{color:color||'#22c55e'}).addTo(map);
@@ -551,7 +565,9 @@ $('btn-save').onclick=async()=>{
       min_bedrooms:+$('f-bed').value||null,min_parking:+$('f-park').value||null,portals})})).json();
   await loadSearches();$('f-search').value=r.id;load();};
 Promise.all([loadSearches(),loadBairros()]).then(()=>{
-  if(restore()){load();return;}
+  const rest=restore();
+  if(window.innerWidth>900)ensureMap(); // desktop: mapa visivel desde o inicio
+  if(rest){load();return;}
   const sel=$('f-search');
   if(sel.options.length>1){sel.selectedIndex=1;sel.onchange();}
   else load();});
