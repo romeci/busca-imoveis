@@ -334,7 +334,7 @@ def vivareal(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("vivareal", url, paginas=(3 if PROXY_URL else 5), proxy=True)
+    return jsonld_connector("vivareal", url, paginas=5, proxy=True)
 
 
 def zap(search):
@@ -349,7 +349,7 @@ def zap(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("zap", url, paginas=(3 if PROXY_URL else 5), proxy=True)
+    return jsonld_connector("zap", url, paginas=5, proxy=True)
 
 
 def _imovelweb_url(search):
@@ -495,8 +495,32 @@ def _imovelweb_cards(html, search, source="imovelweb", domain="www.imovelweb.com
     return out
 
 
+def _fetch_via_fetcher(url):
+    """Busca a pagina pelo servico fetcher no Mac (navegador real residencial)."""
+    import urllib.parse as _up
+    base = os.environ.get("IMOVELWEB_FETCHER_URL", "").rstrip("/")
+    req = urllib.request.Request(
+        f"{base}/fetch?url={_up.quote(url, safe='')}",
+        headers={"User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return int(r.headers.get("X-Status") or r.status), r.read().decode("utf-8", "ignore")
+    except Exception as e:
+        return 0, f"fetcher: {type(e).__name__}: {e}"
+
+
 def imovelweb(search):
     cidade = slug(search.get("cidade", "Porto Alegre"))
+    if os.environ.get("IMOVELWEB_FETCHER_URL"):
+        url = _imovelweb_url(search)
+        code, html = _fetch_via_fetcher(url)
+        cards = _imovelweb_cards(html, search) if html else []
+        if not cards and (code == 403 or "Just a moment" in html[:3000]
+                          or "Um momento" in html[:3000]):
+            return [], "blocked", "ImovelWeb/Cloudflare desafiou o navegador do Mac (403)"
+        if not cards and code != 200:
+            return [], "error", f"HTTP {code}"
+        return cards, "ok", f"{len(cards)} anuncios"
     if os.environ.get("IMOVELWEB_BROWSER") == "1":
         url = _imovelweb_url(search)
         code, html = _fetch_imovelweb_browser(url)
