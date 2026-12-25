@@ -215,7 +215,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v31</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v32</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -624,12 +624,18 @@ function updatePagesInfo(total){
   $('btn-more').hidden=!total||shownAll.length>=total;
 }
 $('btn-more').onclick=()=>{pageOffset+=120;load(true);};
+let loadSeq=0;
 async function load(append=false){
+  const mySeq=++loadSeq; // resposta de filtro anterior NUNCA vence a mais nova
   showLoader('Filtrando e carregando…');
   let grid=$('grid');
   try{
-  if(!append){pageOffset=0;shownAll=[];if(markers)markers.clearLayers();
-    for(const k in markerById)delete markerById[k];updatePagesInfo(0);}
+  if(!append){
+    pageOffset=0;shownAll=[];if(markers)markers.clearLayers();
+    for(const k in markerById)delete markerById[k];updatePagesInfo(0);
+    // expurga qualquer cache do app ao filtrar de novo (resultado novo, sem resto)
+    if(window.caches)caches.keys().then(ks=>ks.forEach(k=>{if(k.indexOf('busca-imoveis')===0)caches.delete(k);})).catch(()=>{});
+  }
   const qs=new URLSearchParams();
   qs.set('limit','120');qs.set('offset',String(pageOffset));
   const sid=$('f-search').value; if(sid)qs.set('search_id',sid);
@@ -646,6 +652,7 @@ async function load(append=false){
   if(favMode)qs.set('favorites','1');
   if(!append){grid.className='loading';grid.textContent='Buscando…';}
     const r=await (await apiFetch('/api/listings?'+qs)).json();
+    if(mySeq!==loadSeq)return; // chegou tarde: filtro ja mudou, ignora
     grid.className='';
     if(append){
       shownAll=shownAll.concat(r.items);
@@ -662,6 +669,7 @@ async function load(append=false){
       else if($('f-park').value&&+$('f-park').value>0){
         const q2=new URLSearchParams(qs);q2.delete('min_parking');q2.set('limit','500');
         const r2=await (await apiFetch('/api/listings?'+q2)).json();
+        if(mySeq!==loadSeq)return;
         if(r2.count)hint=`Nenhum anuncio com vaga confirmada nesses filtros — mas há ${r2.count} sem exigir vaga. Nem todo portal informa vagas no anuncio; remova o filtro de vagas ou clique em “Buscar agora”.`;}
       grid.innerHTML='<div class=empty>'+hint+'</div>';}
     persist();
