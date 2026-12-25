@@ -1,0 +1,9 @@
+# Imagem SOMENTE do lab Kiri (navegador p/ ImovelWeb). Producao usa ./Dockerfile.
+FROM busca-imoveis:lab
+COPY requirements-playwright.txt /tmp/requirements-playwright.txt
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 xauth xvfb \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip install --no-cache-dir -r /tmp/requirements-playwright.txt \
+ && playwright install --with-deps chromium \
+ && rm -rf /root/.cache/ms-playwright/.links
+ENV IMOVELWEB_BROWSER=1 IMOVELWEB_PROFILE_DIR=/data/imovelweb-profile

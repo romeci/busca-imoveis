@@ -214,16 +214,18 @@ def _ldjson_listings(html, source):
 
 
 def _parking_from_dom(html, listings):
-    """Vagas nem sempre vem no JSON-LD; busca 'N vagas' no card (DOM) do anuncio."""
+    """Vagas e taxas nem sempre vem no JSON-LD; busca no card (DOM) do anuncio.
+
+    Alem de vagas, extrai Condominio/IPTU do card (formato Grupo OLX:
+    'R$ 2.500 /mes Cond. R$ 270 - IPTU R$ 42') e recalcula o total =
+    aluguel + condominio + iptu, que e o valor usado pelo filtro preco."""
     body = re.sub(r"<script.*?</script>", "", html, flags=re.S)
     body = re.sub(r"<!--[^>]*-->", "", body)
+    body = re.sub(r"<svg.*?</svg>", " ", body, flags=re.S)
     for l in listings:
-        if l.get("parking") is not None:
-            continue
         m = re.search(rf'id-{re.escape(str(l["external_id"]))}[\"/]', body)
         if not m:
-            # ultimo recurso: slug do anuncio diz "com garagem"
-            if l.get("url") and "com-garagem" in l["url"]:
+            if l.get("parking") is None and l.get("url") and "com-garagem" in l["url"]:
                 l["parking"] = 1
             continue
         fim = m.start() + 15000
@@ -232,11 +234,27 @@ def _parking_from_dom(html, listings):
                 fim = m.start() + 10 + nm.start()
                 break
         win = body[m.start():min(fim, m.start() + 15000)]
-        mv = re.search(r"(\d+)\s*vagas?\b", win.lower())
-        if mv:
-            l["parking"] = int(mv.group(1))
-        elif l.get("url") and "com-garagem" in l["url"]:
-            l["parking"] = 1
+        texto = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", win))
+        if l.get("parking") is None:
+            mv = re.search(r"(\d+)\s*vagas?\b", texto.lower())
+            if mv:
+                l["parking"] = int(mv.group(1))
+            elif l.get("url") and "com-garagem" in l["url"]:
+                l["parking"] = 1
+        if l.get("condo") is None and l.get("condo_iptu") is None:
+            mc = (re.search(r"Cond\.?\s*R\$\s*([\d.,]+)", texto)
+                  or re.search(r"R\$\s*([\d.,]+)\s*Condomin", texto))
+            if mc:
+                l["condo"] = num(mc.group(1).replace(".", "").replace(",", "."))
+        if l.get("iptu") is None and l.get("condo_iptu") is None:
+            mi = (re.search(r"IPTU\s*R\$\s*([\d.,]+)", texto)
+                  or re.search(r"R\$\s*([\d.,]+)\s*(?:de\s+)?IPTU\b", texto))
+            if mi:
+                l["iptu"] = num(mi.group(1).replace(".", "").replace(",", "."))
+        if (l.get("condo") is not None or l.get("iptu") is not None) \
+                and l.get("rent") is not None:
+            l["total_cost"] = float(l["rent"]) + float(l.get("condo") or 0) \
+                + float(l.get("iptu") or 0)
     return listings
 
 
@@ -301,8 +319,166 @@ def zap(search):
     return jsonld_connector("zap", url, paginas=(2 if PROXY_URL else 5), proxy=True)
 
 
+def _imovelweb_url(search):
+    """URL SEO filtrada da ImovelWeb (apartamentos-aluguel-<cidade>-<uf>-...)."""
+    cidade = slug(search.get("cidade", "Porto Alegre"))
+    uf = (search.get("uf") or "RS").lower()
+    partes = [cidade, uf]
+    if search.get("min_bedrooms"):
+        n = int(search["min_bedrooms"])
+        partes.append(f"mais-de-{n}-{'quartos' if n > 1 else 'quarto'}")
+    if search.get("min_parking"):
+        n = int(search["min_parking"])
+        partes.append(f"mais-de-{n}-{'vagas' if n > 1 else 'vaga'}")
+    if search.get("max_total"):
+        partes.append(f"menos-{int(search['max_total'])}-reales")
+    return f"https://www.imovelweb.com.br/apartamentos-aluguel-{'-'.join(partes)}.html"
+
+
+def _fetch_imovelweb_browser(url):
+    """Busca via Chromium real (Playwright) com contexto persistente.
+
+    So no lab Kiri (IMOVELWEB_BROWSER=1): o perfil em disco guarda os
+    cookies (cf_clearance/__cf_bm renovados pelo proprio navegador).
+    Retorna (status_http, html)."""
+    import threading
+    lock = globals().setdefault("_IW_LOCK", threading.Lock())
+    with lock:
+        try:
+            from playwright.sync_api import sync_playwright
+        except Exception as e:
+            return 0, f"playwright indisponivel: {e}"
+        profile = os.environ.get("IMOVELWEB_PROFILE_DIR", "/data/imovelweb-profile")
+        ua = os.environ.get("IMOVELWEB_UA") or (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+        try:
+            with sync_playwright() as p:
+                ctx = p.chromium.launch_persistent_context(
+                    profile, headless=os.environ.get("IMOVELWEB_HEADED") != "1",
+                    user_agent=ua, locale="pt-BR",
+                    timezone_id="America/Sao_Paulo",
+                    viewport={"width": 1366, "height": 768},
+                    args=["--no-sandbox", "--disable-dev-shm-usage",
+                          "--disable-blink-features=AutomationControlled"])
+                try:
+                    ctx.add_init_script(
+                        'Object.defineProperty(navigator,"webdriver",{get:()=>undefined});'
+                        'window.chrome={runtime:{}};')
+                    page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                    html = ""
+                    for _tent in range(3):
+                        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                        for _ in range(10):  # espera o desafio JS assentar
+                            titulo = page.title().lower()
+                            if "moment" not in titulo and "momento" not in titulo \
+                                    and "attention" not in titulo:
+                                break
+                            page.mouse.move(400, 300)
+                            page.wait_for_timeout(3000)
+                        try:
+                            page.mouse.wheel(0, 600)
+                        except Exception:
+                            pass
+                        page.wait_for_timeout(2500)
+                        html = page.content()
+                        if "data-to-posting" in html:
+                            break
+                        page.reload(wait_until="domcontentloaded", timeout=60000)
+                    status = 403 if ("moment" in page.title().lower()
+                                     or "momento" in page.title().lower()) else 200
+                    return status, html
+                finally:
+                    ctx.close()
+        except Exception as e:
+            return 0, f"erro navegador: {type(e).__name__}: {e}"
+
+
+def _imovelweb_cards(html, search):
+    """Anuncios dos cards DOM da ImovelWeb (data-to-posting/data-id)."""
+    body = re.sub(r"<script.*?</script>", "", html, flags=re.S)
+    body = re.sub(r"<svg.*?</svg>", " ", body, flags=re.S)
+    out, seen = [], set()
+    marks = [m.start() for m in re.finditer(r'data-to-posting="', body)]
+    for idx, pos in enumerate(marks):
+        ini = marks[idx - 1] if idx else max(0, pos - 400)
+        fim = marks[idx + 1] if idx + 1 < len(marks) else min(len(body), pos + 12000)
+        win = body[max(0, pos - 400):fim]
+        mid = re.search(r'data-id="(\d+)"', win[:500])
+        hrefm = re.search(r'data-to-posting="([^"]+)"', win)
+        if not mid or not hrefm:
+            continue
+        ext = mid.group(1)
+        if ext in seen:
+            continue
+        seen.add(ext)
+        href = hrefm.group(1).split("?")[0].replace("&amp;", "&")
+        url = href if href.startswith("http") else f"https://www.imovelweb.com.br{href}"
+        texto = re.sub(r"<[^>]+>", " ", win)
+        texto = re.sub(r"\s+", " ", texto)
+        precos = [num(p.replace(".", "").replace(",", ".")) for p in
+                  re.findall(r"R\$\s*([\d.,]+)", texto)]
+        precos = [p for p in precos if p and 200 <= p <= 100000]
+        rent = precos[0] if precos else None
+        condo = iptu = None
+        mc = (re.search(r"R\$\s*([\d.,]+)\s*Condomin", texto)
+              or re.search(r"[Cc]ondom[íi]nio[^R$]{0,40}R\$\s*([\d.,]+)", texto))
+        if mc:
+            condo = num(mc.group(1).replace(".", "").replace(",", "."))
+        mi = (re.search(r"R\$\s*([\d.,]+)\s*(?:de\s+)?IPTU", texto)
+              or re.search(r"IPTU[^R$]{0,40}R\$\s*([\d.,]+)", texto))
+        if mi:
+            iptu = num(mi.group(1).replace(".", "").replace(",", "."))
+        total = total_de(rent, condo, iptu, None, None)
+        def _n(pat):
+            m = re.search(pat, texto, re.I)
+            return int(m.group(1)) if m else None
+        img = re.search(r'<img[^>]+src="(https://[^"]+)"', win)
+        alt = re.search(r'<img[^>]+alt="([^"]+)"', win)
+        bslug = (re.search(r"-em-([a-z0-9-]+?)-\d{6,}\.html", href)
+                 or re.search(r"-em-([a-z0-9-]+?)-rs-", href))
+        bairro = bslug.group(1).replace("-", " ").title() if bslug else None
+        if not bairro:
+            mb = re.search(r"\bem\s+([A-Za-zÀ-ú][^·,()]{2,40}?)\s*(?:[-–]|,)\s*RS\b", texto)
+            bairro = mb.group(1).strip().title() if mb else None
+        endereco = None
+        ma = re.search(r"([A-ZÀ-Ú][^<>·]{4,90}?,\s*\d+)\s+([^,·]{2,45}?),\s*Porto Alegre", texto)
+        if ma:
+            endereco = ma.group(1).strip()
+            bairro = ma.group(2).strip()
+        out.append({
+            "source": "imovelweb", "external_id": ext,
+            "title": (alt.group(1) if alt else f"Imovel - {bairro or ''}").strip(),
+            "url": url, "photo": img.group(1) if img else None,
+            "rent": rent, "condo": condo, "iptu": iptu, "condo_iptu": None,
+            "total_cost": total,
+            "bedrooms": _n(r"(\d+)\s*quartos?"), "bathrooms": _n(r"(\d+)\s*banheiros?"),
+            "parking": _n(r"(\d+)\s*vagas?"), "area": _n(r"(\d+)\s*m²"),
+            "bairro": bairro, "endereco": endereco,
+            "cidade": search.get("cidade") or "Porto Alegre",
+            "lat": None, "lon": None, "tipo": None, "furnished": False,
+        })
+    return out
+
+
 def imovelweb(search):
     cidade = slug(search.get("cidade", "Porto Alegre"))
+    if os.environ.get("IMOVELWEB_BROWSER") == "1":
+        url = _imovelweb_url(search)
+        code, html = _fetch_imovelweb_browser(url)
+        cards = _imovelweb_cards(html, search) if html else []
+        if not cards and (code == 403 or "Just a moment" in html[:3000]
+                          or "Um momento" in html[:3000]):
+            return [], "blocked", "ImovelWeb/Cloudflare desafiou o navegador (403)"
+        if not cards and code != 200:
+            return [], "error", f"HTTP {code}"
+        raw = cards or _parking_from_dom(html, _ldjson_listings(html, "imovelweb"))
+        ded, seen = [], set()
+        for o in raw:
+            if o["external_id"] in seen:
+                continue
+            seen.add(o["external_id"]); ded.append(o)
+        return ded, "ok", f"{len(ded)} anuncios"
     return jsonld_connector("imovelweb",
                             f"https://www.imovelweb.com.br/imoveis-aluguel-{cidade}.html",
                             proxy=True)
@@ -334,6 +510,13 @@ def _cnm_page(html, uf, cidade, search, seen):
         area = re.search(r"-(\d+)m2", href)
         mv = re.search(r"(\d+)\s*vagas?\b", win.lower())
         parking = int(mv.group(1)) if mv else None
+        _txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", win))
+        _mc = (re.search(r"Cond\.?\s*R\$\s*([\d.,]+)", _txt)
+               or re.search(r"R\$\s*([\d.,]+)\s*Condomin", _txt))
+        _mi = (re.search(r"IPTU\s*R\$\s*([\d.,]+)", _txt)
+               or re.search(r"R\$\s*([\d.,]+)\s*(?:de\s+)?IPTU\b", _txt))
+        condo = num(_mc.group(1).replace(".", "").replace(",", ".")) if _mc else None
+        iptu = num(_mi.group(1).replace(".", "").replace(",", ".")) if _mi else None
         bslug = re.search(rf"-{uf}-{cidade}-(.+?)(?:-\d+m2|-RA|/)", href)
         bairro = bslug.group(1).replace("-", " ").title() if bslug else None
         img = re.search(r'<img[^>]+src="([^"]+)"', win)
@@ -342,8 +525,8 @@ def _cnm_page(html, uf, cidade, search, seen):
             "title": f"Imovel - {bairro or ''}".strip(" -"),
             "url": f"https://www.chavesnamao.com.br{href}",
             "photo": img.group(1) if img else None,
-            "rent": rent, "condo": None, "iptu": None, "condo_iptu": None,
-            "total_cost": rent,
+            "rent": rent, "condo": condo, "iptu": iptu, "condo_iptu": None,
+            "total_cost": total_de(rent, condo, iptu, None, None),
             "bedrooms": int(q.group(1)) if q else None, "bathrooms": None,
             "parking": parking, "area": int(area.group(1)) if area else None,
             "bairro": bairro, "endereco": None, "cidade": search.get("cidade"),
