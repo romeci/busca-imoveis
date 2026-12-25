@@ -312,6 +312,14 @@ def query_listings(q):
                     groups[k]["lat"], groups[k]["lon"] = r["lat"], r["lon"]
                 if not groups[k].get("photo") and r.get("photo"):
                     groups[k]["photo"] = r["photo"]
+                # o card mostra a linha principal; completa campos que so
+                # a irma de outro portal informou (vaga, taxas, quartos...)
+                for _f in ("parking", "condo", "iptu", "condo_iptu", "bedrooms",
+                           "bathrooms", "area", "endereco", "bairro"):
+                    if groups[k].get(_f) is None and r.get(_f) is not None:
+                        groups[k][_f] = r[_f]
+                if groups[k].get("total_cost") is None and r.get("total_cost") is not None:
+                    groups[k]["total_cost"] = r["total_cost"]
         else:
             groups[f"id{r['id']}"] = dict(r); groups[f"id{r['id']}"]["portais"] = [r["source"]]
             groups[f"id{r['id']}"]["ids"] = [r["id"]]
