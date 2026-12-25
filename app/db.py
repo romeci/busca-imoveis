@@ -242,9 +242,8 @@ def query_listings(q):
             where.append("source=?"); params.append(fontes[0])
         elif fontes:
             where.append(f"source IN ({','.join('?' * len(fontes))})"); params.extend(fontes)
-    # Filtro ativo = resultado comprovavel: VivaReal/ZAP so entram
-    # apos verificacao pelo detalhe (campos do card podem vir errados)
-    _verif = "(source NOT IN ('vivareal','zap') OR verified=1)"
+    # (verificacao pelo detalhe corrige os valores em segundo plano,
+    # mas nao bloqueia listagens: cobertura em primeiro lugar)
     if q.get("max_total"):
         # teto exige total comprovavel: sem condominio/IPTU conhecidos
         # o total e so o aluguel e nao pode ser assumido <= teto
@@ -254,8 +253,7 @@ def query_listings(q):
         where.append("bedrooms>=?"); params.append(q["min_bedrooms"])
     if q.get("min_parking"):
         where.append("parking>=?"); params.append(q["min_parking"])
-    if q.get("max_total") or q.get("min_bedrooms") or q.get("min_parking"):
-        where.append(_verif)
+
     if q.get("only_new"):
         today = now()[:10]
         where.append("substr(first_seen,1,10)=?"); params.append(today)
@@ -273,8 +271,7 @@ def query_listings(q):
                 where.append("bedrooms>=?"); params.append(s["min_bedrooms"])
             if s.get("min_parking"):
                 where.append("parking>=?"); params.append(s["min_parking"])
-            if s.get("max_total") or s.get("min_bedrooms") or s.get("min_parking"):
-                where.append(_verif)
+
     limit = min(int(q.get("limit") or 120), 500)
     offset = int(q.get("offset") or 0)
     with conn() as c:
@@ -302,8 +299,6 @@ def query_listings(q):
 
         def region_ok(r):
             bk = bairros_poa.bairro_key(r.get("bairro")) if r.get("bairro") else None
-            if sel_keys and r.get("source") in ("vivareal", "zap") and not r.get("verified"):
-                return False  # bairro nao conferido no detalhe: fora do filtro de regiao
             if sel_keys and (bk is None or bk not in sel_keys):
                 return False
             if bbox:
@@ -376,7 +371,7 @@ def pending_geocode(limit=25):
         return [dict(r) for r in c.execute(
             "SELECT id,endereco,bairro,cidade,uf FROM listings "
             "WHERE active=1 AND lat IS NULL AND geo_tried=0 "
-            "AND (endereco IS NOT NULL OR bairro IS NOT NULL) ORDER BY id LIMIT ?",
+            "AND (endereco IS NOT NULL OR bairro IS NOT NULL) ORDER BY last_seen DESC LIMIT ?",
             (limit,))]
 
 
