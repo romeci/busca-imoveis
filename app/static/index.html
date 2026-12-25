@@ -50,7 +50,7 @@
   #map-view{display:none}
   #pager.show-map #map-view{display:flex}
   #pager.show-map #cards-view{display:none}
-  #cards-view{display:flex;flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden}
+  #cards-view{display:flex;flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden;padding:14px 0 18px}
   #map-view{flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden}
   #map-view{display:none}
   #mapwrap{flex:1;display:flex;flex-direction:column;min-height:0;padding:0;position:relative;margin:12px 0}
@@ -144,7 +144,7 @@
     #map-view{display:none}
     #pager.show-map #map-view{display:flex}
     #pager.show-map #cards-view{display:none}
-    #cards-view{display:flex;flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden}
+    #cards-view{display:flex;flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden;padding:14px 0 18px}
     #map-view{flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden}
     #map-view #mapwrap{order:0;flex:1;display:flex;flex-direction:column;min-height:0;padding:0;position:relative;margin:12px 0}
     #map-view #map{flex:1;height:auto;min-height:0;border:0;border-radius:0}
@@ -158,7 +158,7 @@
     #map-actions #btn-draw,#map-actions #btn-clearbbox,#map-actions #f-radius{display:none}
     #map-actions #f-radius{height:44px;border-radius:999px;background:rgba(11,18,32,.88);
       border:1px solid var(--line);color:var(--txt);padding:0 10px}
-    #cards-view{padding:12px 0}
+    #cards-view{padding:14px 0 18px}
     #cards-view #grid{display:block;flex:1;overflow-y:auto;min-height:0;padding:0 12px}
     #grid .card{margin-bottom:14px;height:auto}
   }
@@ -215,7 +215,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v30</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v31</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -269,7 +269,7 @@ let bbox=null, rect=null, drawing=false, startPt=null;
 let map=null, markers=null; const markerById={}; let currentItems=[]; let preview=null;
 function ensureMap(){
   if(map)return map;
-  map=L.map('map',{scrollWheelZoom:false,doubleClickZoom:false,zoomControl:true}).setView([-30.0346,-51.2177],12);
+  map=L.map('map',{scrollWheelZoom:true,doubleClickZoom:false,zoomControl:true}).setView([-30.0346,-51.2177],12);
   markers=L.layerGroup().addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
   map.on('mousedown',e=>{if(!drawing)return;startPt=e.latlng;
