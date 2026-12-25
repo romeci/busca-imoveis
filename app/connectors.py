@@ -1,0 +1,306 @@
+"""Conectores de portais imobiliarios BR (uso pessoal, baixo volume).
+
+Cada conector recebe uma busca (dict) e devolve (listings, status, msg).
+status: "ok" | "blocked" (403/anti-bot) | "error".
+Nunca tenta contornar protecao anti-bot: se o portal bloqueia, reporta.
+"""
+import json
+import re
+import unicodedata
+import urllib.request
+import urllib.error
+
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+
+
+def slug(s: str) -> str:
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+
+def fetch(url: str):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA, "Accept-Language": "pt-BR,pt;q=0.9",
+        "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return r.status, r.read().decode("utf-8", "ignore")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+    except Exception:
+        return 0, ""
+
+
+def num(v):
+    try:
+        return float(str(v).replace(".", "").replace(",", ".")) if isinstance(v, str) else float(v)
+    except Exception:
+        return None
+
+
+def total_de(rent, condo, iptu, condo_iptu, totalcost):
+    if totalcost is not None:
+        return float(totalcost)
+    t = 0.0
+    seen = False
+    for v, grupo in ((rent, 1), (condo, 1), (iptu, 1)):
+        if v is not None:
+            t += float(v); seen = True
+    if not seen and condo_iptu is not None:
+        t += float(condo_iptu); seen = True
+    if seen and rent is not None and condo is None and iptu is None and condo_iptu is not None:
+        pass  # rent ja somado acima; condo_iptu nao somar de novo
+    if seen and rent is not None and condo_iptu is not None and condo is None and iptu is None:
+        t += float(condo_iptu)
+    return t if seen else None
+
+
+# ---------------------------------------------------------------- QuintoAndar
+def quintoandar(search):
+    cidade, uf = slug(search.get("cidade", "Porto Alegre")), (search.get("uf") or "RS").lower()
+    url = f"https://www.quintoandar.com.br/alugar/imovel/{cidade}-{uf}-brasil"
+    qs = []
+    if search.get("min_bedrooms"):
+        qs.append(f"bedrooms={int(search['min_bedrooms'])}")
+    if qs:
+        url += "?" + "&".join(qs)
+    code, html = fetch(url)
+    if code == 403:
+        return [], "blocked", "QuintoAndar bloqueou o acesso automatizado (403)"
+    if code != 200 or not html:
+        return [], "error", f"HTTP {code}"
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+    if not m:
+        return [], "error", "__NEXT_DATA__ nao encontrado"
+    try:
+        d = json.loads(m.group(1))
+        houses = d["props"]["pageProps"]["initialState"]["houses"]
+    except Exception as e:
+        return [], "error", f"parse: {e}"
+    out = []
+    for hid, h in houses.items():
+        if not isinstance(h, dict):
+            continue
+        photos = h.get("photos") or []
+        foto = None
+        if photos and isinstance(photos[0], dict):
+            fn = photos[0].get("url")
+            if fn:
+                foto = fn if fn.startswith("http") else \
+                    f"https://www.quintoandar.com.br/img/crop/landscape/540x360/{fn}"
+        rent = h.get("rentPrice")
+        ci = h.get("condoIptu")
+        total = total_de(rent, None, None, ci, h.get("totalCost"))
+        out.append({
+            "source": "quintoandar", "external_id": str(hid),
+            "title": f"{h.get('type') or 'Imovel'} - {h.get('regionName') or h.get('neighbourhood') or ''}".strip(" -"),
+            "url": f"https://www.quintoandar.com.br/imovel/{hid}",
+            "photo": foto, "rent": rent, "condo": None, "iptu": None,
+            "condo_iptu": ci, "total_cost": total,
+            "bedrooms": h.get("bedrooms"), "bathrooms": h.get("bathrooms"),
+            "parking": h.get("parkingSpots"), "area": h.get("area"),
+            "bairro": h.get("neighbourhood") or h.get("regionName"),
+            "endereco": (h.get("address") or {}).get("address"),
+            "cidade": (h.get("address") or {}).get("city") or search.get("cidade"),
+            "lat": h.get("lat") or h.get("latitude"), "lon": h.get("lon") or h.get("lng") or h.get("longitude"),
+            "tipo": h.get("type"), "furnished": bool(h.get("isFurnished")),
+        })
+    return out, "ok", f"{len(out)} anuncios"
+
+
+# ------------------------------------------------------- JSON-LD (generico)
+def _ldjson_listings(html, source):
+    out = []
+    for mm in re.finditer(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', html, re.S):
+        try:
+            j = json.loads(mm.group(1))
+        except Exception:
+            continue
+        stack = [j]
+        seen = 0
+        while stack and seen < 400:
+            seen += 1
+            node = stack.pop()
+            if isinstance(node, list):
+                stack.extend(node); continue
+            if not isinstance(node, dict):
+                continue
+            for k in ("@graph", "itemListElement", "item", "mainEntity"):
+                v = node.get(k)
+                if isinstance(v, (list, dict)):
+                    stack.append(v)
+            offers = node.get("offers")
+            t = node.get("@type")
+            if offers and t in ("RealEstateListing", "Apartment", "Residence",
+                                "House", "Product", "Accommodation", "SingleFamilyResidence"):
+                if isinstance(offers, list):
+                    offers = offers[0]
+                item = offers.get("itemOffered") or node
+                if not isinstance(item, dict):
+                    item = node
+                addr = item.get("address") or {}
+                geo = item.get("geo") or {}
+                img = node.get("image") or item.get("image")
+                if isinstance(img, dict):
+                    img = img.get("url") or img.get("contentUrl")
+                elif isinstance(img, list) and img:
+                    img = img[0].get("url") if isinstance(img[0], dict) else img[0]
+                parking = 0
+                for a in (item.get("amenityFeature") or []):
+                    if "vaga" in str(a.get("name", "")).lower():
+                        parking = int(num(a.get("value")) or 0)
+                floor = item.get("floorSize") or {}
+                name = node.get("name") or ""
+                bairro = None
+                parts = [p.strip() for p in name.split(" - ") if p.strip()]
+                if len(parts) >= 3:
+                    bairro = parts[-2]  # formato Auxiliadora: "Apto - Bairro - Cidade"
+                else:
+                    mb = re.search(r"\bem\s+([^,]+),\s*[^,]+$", name)  # Viva/ZAP: "...em Bairro, Cidade"
+                    bairro = mb.group(1).strip() if mb else None
+                if isinstance(addr, dict) and addr.get("addressLocality") and bairro \
+                        and bairro.lower() == str(addr["addressLocality"]).lower():
+                    bairro = None
+                url = node.get("url") or (node.get("@id") or "")
+                ext = re.search(r"id-(\d+)", url or "") or re.search(r"/(\d+)\s*$", url or "")
+                rent = num(offers.get("price"))
+                out.append({
+                    "source": source,
+                    "external_id": ext.group(1) if ext else slug(url + name),
+                    "title": name, "url": url if url.startswith("http") else None,
+                    "photo": img if isinstance(img, str) and img.startswith("http") else None,
+                    "rent": rent, "condo": None, "iptu": None, "condo_iptu": None,
+                    "total_cost": rent,
+                    "bedrooms": item.get("numberOfBedrooms"),
+                    "bathrooms": item.get("numberOfBathroomsTotal") or item.get("numberOfBathrooms"),
+                    "parking": parking or None, "area": num(floor.get("value")) if isinstance(floor, dict) else None,
+                    "bairro": bairro,
+                    "endereco": addr.get("streetAddress"),
+                    "cidade": addr.get("addressLocality"),
+                    "lat": num(geo.get("latitude")) if isinstance(geo, dict) else None,
+                    "lon": num(geo.get("longitude")) if isinstance(geo, dict) else None,
+                    "tipo": t, "furnished": False,
+                })
+    return out
+
+
+def jsonld_connector(source, url):
+    code, html = fetch(url)
+    if code == 403:
+        return [], "blocked", "Portal bloqueou o acesso automatizado (403/Cloudflare)"
+    if code != 200 or not html:
+        return [], "error", f"HTTP {code}"
+    raw = _ldjson_listings(html, source)
+    ded, seen = [], set()
+    for o in raw:
+        if o["external_id"] in seen:
+            continue
+        seen.add(o["external_id"]); ded.append(o)
+    return ded, "ok", f"{len(ded)} anuncios"
+
+
+UF_NOME = {"rs": "rio-grande-do-sul", "sc": "santa-catarina", "pr": "parana",
+           "sp": "sao-paulo", "rj": "rio-de-janeiro", "mg": "minas-gerais",
+           "ba": "bahia", "df": "distrito-federal", "go": "goias", "pe": "pernambuco"}
+
+
+def vivareal(search):
+    cidade = slug(search.get("cidade", "Porto Alegre"))
+    uf = UF_NOME.get((search.get("uf") or "rs").lower(), (search.get("uf") or "rs").lower())
+    url = f"https://www.vivareal.com.br/aluguel/{uf}/{cidade}/apartamento_residencial/"
+    qs = []
+    if search.get("min_bedrooms"):
+        qs.append(f"quartos={int(search['min_bedrooms'])}")
+    if search.get("min_parking"):
+        qs.append(f"vagas={int(search['min_parking'])}")
+    if search.get("max_total"):
+        qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
+    if qs:
+        url += "?" + "&".join(qs)
+    return jsonld_connector("vivareal", url)
+
+
+def zap(search):
+    cidade, uf = slug(search.get("cidade", "Porto Alegre")), (search.get("uf") or "rs").lower()
+    url = f"https://www.zapimoveis.com.br/aluguel/apartamentos/{uf}+{cidade}/"
+    qs = []
+    if search.get("min_bedrooms"):
+        qs.append(f"quartos={int(search['min_bedrooms'])}")
+    if search.get("min_parking"):
+        qs.append(f"vagas={int(search['min_parking'])}")
+    if search.get("max_total"):
+        qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
+    if qs:
+        url += "?" + "&".join(qs)
+    return jsonld_connector("zap", url)
+
+
+def imovelweb(search):
+    cidade = slug(search.get("cidade", "Porto Alegre"))
+    return jsonld_connector("imovelweb",
+                            f"https://www.imovelweb.com.br/imoveis-aluguel-{cidade}.html")
+
+
+def auxiliadora(search):
+    cidade, uf = slug(search.get("cidade", "Porto Alegre")), (search.get("uf") or "rs").lower()
+    return jsonld_connector("auxiliadora",
+                            f"https://www.auxiliadorapredial.com.br/alugar/residencial/{uf}+{cidade}")
+
+
+# ------------------------------------------------------------- Chaves na Mao
+def chavesnamao(search):
+    cidade, uf = slug(search.get("cidade", "Porto Alegre")), (search.get("uf") or "rs").lower()
+    url = f"https://www.chavesnamao.com.br/imoveis-para-alugar/{uf}-{cidade}/"
+    code, html = fetch(url)
+    if code == 403:
+        return [], "blocked", "Chaves na Mao bloqueou o acesso automatizado (403)"
+    if code != 200 or not html:
+        return [], "error", f"HTTP {code}"
+    body = re.sub(r"<script.*?</script>", "", html, flags=re.S)
+    out, seen = [], set()
+    for mm in re.finditer(r'href="(/imovel/[^"]*?/id-(\d+)/)"', body):
+        href, ext = mm.group(1), mm.group(2)
+        if ext in seen:
+            continue
+        seen.add(ext)
+        win = body[max(0, mm.start() - 600): mm.start() + 2600]
+        prices = [num(p.replace(".", "").replace(",", ".")) for p in
+                  re.findall(r"R\$\s*([\d.,]+)", re.sub(r"<!--[^>]*-->", "", win))]
+        prices = [p for p in prices if p and 300 <= p <= 30000]
+        rent = prices[0] if prices else None
+        q = re.search(r"-(\d+)-quartos?", href)
+        area = re.search(r"-(\d+)m2", href)
+        bslug = re.search(rf"-{uf}-{cidade}-(.+?)(?:-\d+m2|-RA|/)", href)
+        bairro = bslug.group(1).replace("-", " ").title() if bslug else None
+        img = re.search(r'<img[^>]+src="([^"]+)"', win)
+        out.append({
+            "source": "chavesnamao", "external_id": ext,
+            "title": f"Imovel - {bairro or ''}".strip(" -"),
+            "url": f"https://www.chavesnamao.com.br{href}",
+            "photo": img.group(1) if img else None,
+            "rent": rent, "condo": None, "iptu": None, "condo_iptu": None,
+            "total_cost": rent,
+            "bedrooms": int(q.group(1)) if q else None, "bathrooms": None,
+            "parking": None, "area": int(area.group(1)) if area else None,
+            "bairro": bairro, "endereco": None, "cidade": search.get("cidade"),
+            "lat": None, "lon": None, "tipo": None, "furnished": False,
+        })
+    return out, "ok", f"{len(out)} anuncios"
+
+
+CONNECTORS = {
+    "quintoandar": quintoandar,
+    "vivareal": vivareal,
+    "zap": zap,
+    "imovelweb": imovelweb,
+    "auxiliadora": auxiliadora,
+    "chavesnamao": chavesnamao,
+}
+
+LABELS = {
+    "quintoandar": "QuintoAndar", "vivareal": "VivaReal", "zap": "ZAP Imoveis",
+    "imovelweb": "ImovelWeb", "auxiliadora": "Auxiliadora Predial",
+    "chavesnamao": "Chaves na Mao",
+}

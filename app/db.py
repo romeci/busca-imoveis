@@ -1,0 +1,239 @@
+"""SQLite: listings, buscas salvas e historico de scrapes."""
+import json
+import os
+import sqlite3
+import unicodedata
+from datetime import datetime, timezone
+
+DB_PATH = os.environ.get("DB_PATH", "/data/busca-imoveis.db")
+
+
+def norm(s):
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    return "".join(c for c in s if not unicodedata.combining(c)).strip()
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def conn():
+    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
+    c = sqlite3.connect(DB_PATH)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    return c
+
+
+def init():
+    with conn() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS listings (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          source TEXT NOT NULL, external_id TEXT NOT NULL,
+          title TEXT, url TEXT, photo TEXT,
+          rent REAL, condo REAL, iptu REAL, condo_iptu REAL, total_cost REAL,
+          bedrooms INTEGER, bathrooms INTEGER, parking INTEGER, area REAL,
+          bairro TEXT, endereco TEXT, cidade TEXT, uf TEXT,
+          lat REAL, lon REAL, tipo TEXT, furnished INTEGER DEFAULT 0,
+          dedup_key TEXT,
+          first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
+          active INTEGER DEFAULT 1, seen_count INTEGER DEFAULT 1,
+          UNIQUE(source, external_id)
+        );
+        CREATE INDEX IF NOT EXISTS ix_listings_total ON listings(total_cost);
+        CREATE INDEX IF NOT EXISTS ix_listings_seen ON listings(last_seen);
+        CREATE TABLE IF NOT EXISTS searches (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          nome TEXT NOT NULL, cidade TEXT DEFAULT 'Porto Alegre', uf TEXT DEFAULT 'RS',
+          bbox TEXT, bairros TEXT DEFAULT '',
+          max_total REAL, min_bedrooms INTEGER, min_parking INTEGER,
+          portals TEXT DEFAULT 'quintoandar,vivareal,zap,imovelweb,auxiliadora,chavesnamao',
+          intervalo_min INTEGER DEFAULT 60, ativo INTEGER DEFAULT 1,
+          last_run_at TEXT, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS scrape_runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          search_id INTEGER, source TEXT, status TEXT, found INTEGER DEFAULT 0,
+          new_count INTEGER DEFAULT 0, message TEXT, ran_at TEXT NOT NULL
+        );
+        """)
+
+
+def dedup_key(l):
+    return "|".join([
+        norm(l.get("bairro")), str(int(l["area"])) if l.get("area") else "",
+        str(l.get("bedrooms") or ""), str(int(l["total_cost"])) if l.get("total_cost") else "",
+    ])
+
+
+def upsert_many(listings):
+    """Retorna (found, new). Marca last_seen; nao desativa sumidos aqui."""
+    ts = now()
+    new = found = 0
+    with conn() as c:
+        for l in listings:
+            l = dict(l)
+            l["dedup_key"] = dedup_key(l)
+            l["furnished"] = 1 if l.get("furnished") else 0
+            cols = ["source", "external_id", "title", "url", "photo", "rent", "condo",
+                    "iptu", "condo_iptu", "total_cost", "bedrooms", "bathrooms", "parking",
+                    "area", "bairro", "endereco", "cidade", "uf", "lat", "lon", "tipo",
+                    "furnished", "dedup_key"]
+            vals = [l.get(k) for k in cols]
+            cur = c.execute(
+                f"SELECT id FROM listings WHERE source=? AND external_id=?",
+                (l["source"], l["external_id"]))
+            exists = cur.fetchone()
+            if exists:
+                sets = ", ".join(f"{k}=COALESCE(?,{k})" for k in cols[2:])
+                c.execute(f"""UPDATE listings SET {sets},
+                    last_seen=?, active=1, seen_count=seen_count+1
+                    WHERE source=? AND external_id=?""",
+                          vals[2:] + [ts, l["source"], l["external_id"]])
+            else:
+                ph = ",".join("?" * (len(cols) + 2))
+                c.execute(f"INSERT INTO listings ({','.join(cols)},first_seen,last_seen) "
+                          f"VALUES ({ph})", vals + [ts, ts])
+                new += 1
+            found += 1
+    return found, new
+
+
+def log_run(search_id, source, status, found, new_count, message):
+    with conn() as c:
+        c.execute("INSERT INTO scrape_runs (search_id,source,status,found,new_count,message,ran_at) "
+                  "VALUES (?,?,?,?,?,?,?)",
+                  (search_id, source, status, found, new_count, message, now()))
+        if search_id:
+            c.execute("UPDATE searches SET last_run_at=? WHERE id=?", (now(), search_id))
+
+
+def searches():
+    with conn() as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM searches ORDER BY id")]
+    for r in rows:
+        r["bbox"] = json.loads(r["bbox"]) if r.get("bbox") else None
+    return rows
+
+
+def get_search(sid):
+    for r in searches():
+        if r["id"] == sid:
+            return r
+    return None
+
+
+def save_search(data):
+    ts = now()
+    bbox = json.dumps(data["bbox"]) if data.get("bbox") else None
+    vals = (data.get("nome") or "Busca", data.get("cidade") or "Porto Alegre",
+            data.get("uf") or "RS", bbox, data.get("bairros") or "",
+            data.get("max_total"), data.get("min_bedrooms"), data.get("min_parking"),
+            data.get("portals") or "quintoandar,vivareal,zap,imovelweb,auxiliadora,chavesnamao",
+            int(data.get("intervalo_min") or 60), 1, ts)
+    with conn() as c:
+        if data.get("id"):
+            c.execute("""UPDATE searches SET nome=?,cidade=?,uf=?,bbox=?,bairros=?,
+                max_total=?,min_bedrooms=?,min_parking=?,portals=?,intervalo_min=?,ativo=1
+                WHERE id=?""", vals[:-1] + (data["id"],))
+            return data["id"]
+        cur = c.execute("""INSERT INTO searches (nome,cidade,uf,bbox,bairros,max_total,
+            min_bedrooms,min_parking,portals,intervalo_min,ativo,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", vals)
+        return cur.lastrowid
+
+
+def delete_search(sid):
+    with conn() as c:
+        c.execute("DELETE FROM searches WHERE id=?", (sid,))
+
+
+def in_region(l, bbox, bairros_norm):
+    if bbox and l.get("lat") is not None and l.get("lon") is not None:
+        if bbox["min_lat"] <= l["lat"] <= bbox["max_lat"] and \
+           bbox["min_lon"] <= l["lon"] <= bbox["max_lon"]:
+            return True
+    if bairros_norm and norm(l.get("bairro")) in bairros_norm:
+        return True
+    if bbox and l.get("lat") is not None:
+        return False
+    if bairros_norm and l.get("bairro"):
+        return False
+    return True  # sem coordenadas nem bairro compativel: nao exclui
+
+
+def query_listings(q):
+    where, params = ["active=1"], []
+    if q.get("portal"):
+        where.append("source=?"); params.append(q["portal"])
+    if q.get("max_total"):
+        where.append("total_cost<=?"); params.append(q["max_total"])
+    if q.get("min_bedrooms"):
+        where.append("bedrooms>=?"); params.append(q["min_bedrooms"])
+    if q.get("min_parking"):
+        where.append("parking>=?"); params.append(q["min_parking"])
+    if q.get("only_new"):
+        today = now()[:10]
+        where.append("substr(first_seen,1,10)=?"); params.append(today)
+    if q.get("bairro"):
+        where.append("bairro LIKE ?"); params.append(f"%{q['bairro']}%")
+    if q.get("search_id"):
+        s = get_search(q["search_id"])
+        if s:
+            if s.get("max_total"):
+                where.append("total_cost<=?"); params.append(s["max_total"])
+            if s.get("min_bedrooms"):
+                where.append("bedrooms>=?"); params.append(s["min_bedrooms"])
+            if s.get("min_parking"):
+                where.append("parking>=?"); params.append(s["min_parking"])
+    limit = min(int(q.get("limit") or 120), 500)
+    offset = int(q.get("offset") or 0)
+    with conn() as c:
+        rows = [dict(r) for r in c.execute(
+            f"SELECT * FROM listings WHERE {' AND '.join(where)} "
+            f"ORDER BY (first_seen LIKE '{now()[:10]}%') DESC, total_cost IS NULL, total_cost ASC "
+            f"LIMIT 5000", params)]
+    # filtro de regiao (bbox/bairros) em Python: bbox da busca ou explicito
+    bbox, bairros_norm = q.get("bbox"), set()
+    if q.get("search_id"):
+        s = get_search(q["search_id"])
+        if s:
+            bbox = bbox or s.get("bbox")
+            bairros_norm = {norm(b) for b in (s.get("bairros") or "").split(",") if b.strip()}
+    elif q.get("bairros"):
+        bairros_norm = {norm(b) for b in q["bairros"]}
+    if bbox or bairros_norm:
+        rows = [r for r in rows if in_region(r, bbox, bairros_norm)]
+    # agrupa duplicados entre portais (mesma chave): mantem 1 card com N portais
+    groups, order = {}, []
+    for r in rows:
+        k = r.get("dedup_key") or f"id{r['id']}"
+        if r.get("area") and r.get("bedrooms") and r.get("total_cost") and r.get("bairro"):
+            if k not in groups:
+                groups[k] = dict(r); groups[k]["portais"] = [r["source"]]; order.append(k)
+            else:
+                groups[k]["portais"].append(r["source"])
+        else:
+            groups[f"id{r['id']}"] = dict(r); groups[f"id{r['id']}"]["portais"] = [r["source"]]
+            order.append(f"id{r['id']}")
+    out = []
+    for k in order:
+        g = groups[k]
+        g["portais"] = sorted(set(g["portais"]))
+        g["furnished"] = bool(g.get("furnished"))
+        g["is_new"] = (g.get("first_seen") or "")[:10] == now()[:10]
+        out.append(g)
+    return out[offset:offset + limit]
+
+
+def stats():
+    with conn() as c:
+        total = c.execute("SELECT COUNT(*) FROM listings WHERE active=1").fetchone()[0]
+        novos = c.execute("SELECT COUNT(*) FROM listings WHERE substr(first_seen,1,10)=?",
+                           (now()[:10],)).fetchone()[0]
+        por_portal = {r[0]: r[1] for r in c.execute(
+            "SELECT source, COUNT(*) FROM listings WHERE active=1 GROUP BY source")}
+        last = [dict(r) for r in c.execute(
+            "SELECT * FROM scrape_runs ORDER BY id DESC LIMIT 12")]
+    return {"total": total, "novos_hoje": novos, "por_portal": por_portal, "ultimos_scrapes": last}

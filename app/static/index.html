@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Busca de Imoveis — Porto Alegre</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{--bg:#0b1220;--card:#131c2e;--line:#22304d;--txt:#e8eefc;--mut:#8ea0c2;
+        --acc:#22c55e;--acc2:#38bdf8;--warn:#f59e0b;--bad:#f87171}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:10}
+  h1{font-size:19px;margin:0} h1 small{display:block;font-size:12px;color:var(--mut);font-weight:400}
+  .stats{display:flex;gap:14px;margin-left:auto;font-size:13px;color:var(--mut)}
+  .stats b{color:var(--txt);font-size:17px}
+  main{display:grid;grid-template-columns:300px 1fr;gap:0;min-height:calc(100vh - 65px)}
+  aside{border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:14px}
+  aside h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:0}
+  label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+  input[type=number],input[type=text],select{width:100%;padding:9px 10px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--txt)}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .portals{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px}
+  .portals label{display:flex;gap:6px;align-items:center;color:var(--txt);margin:0;cursor:pointer}
+  button{border:0;border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer;background:var(--acc);color:#052e16}
+  button.ghost{background:var(--card);color:var(--txt);border:1px solid var(--line)}
+  button:hover{filter:brightness(1.12)} button:disabled{opacity:.5}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:12px;padding:4px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+  .chip.ok{color:#86efac;border-color:#166534}.chip.blocked{color:#fca5a5;border-color:#7f1d1d}
+  .chip.error{color:#fdba74;border-color:#7c2d12}
+  #mapwrap{padding:16px 16px 0}
+  #map{height:320px;border-radius:14px;border:1px solid var(--line)}
+  .maphint{font-size:12px;color:var(--mut);margin-top:6px}
+  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));gap:14px;padding:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+  .card img{width:100%;height:165px;object-fit:cover;background:#1e293b}
+  .card .ph{height:165px;display:grid;place-items:center;color:var(--mut);background:#1e293b;font-size:13px}
+  .body{padding:12px 14px;display:flex;flex-direction:column;gap:6px;flex:1}
+  .price{font-size:20px;font-weight:800}
+  .price small{font-size:12px;color:var(--mut);font-weight:400}
+  .break{font-size:12.5px;color:var(--mut)}
+  .meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--txt)}
+  .badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:#14532d;color:#86efac}
+  .badge.src{background:#1e3a5f;color:#93c5fd}
+  .badge.new{background:var(--warn);color:#451a03}
+  .card a{margin-top:auto;color:var(--acc2);text-decoration:none;font-weight:600;font-size:14px}
+  .card a:hover{text-decoration:underline}
+  .empty,.loading{padding:40px;text-align:center;color:var(--mut)}
+  @media(max-width:900px){main{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Busca de Imoveis <small>Aluguel em Porto Alegre e regiao — custo total: aluguel + condominio + IPTU</small></h1>
+  <div class="stats">
+    <span><b id="st-total">–</b> anuncios</span>
+    <span><b id="st-new">–</b> novos hoje</span>
+    <span id="st-updated" title="Ultima varredura"></span>
+  </div>
+</header>
+<main>
+  <aside>
+    <div><h2>Busca salva</h2>
+      <select id="f-search"><option value="">(filtros livres)</option></select>
+    </div>
+    <div><h2>Valor maximo total (R$/mes)</h2>
+      <input type="number" id="f-max" placeholder="Ex.: 3500 — inclui condominio+IPTU">
+    </div>
+    <div class="row2">
+      <div><label>Quartos (min.)</label><input type="number" id="f-bed" min="0" placeholder="Qualquer"></div>
+      <div><label>Vagas (min.)</label><input type="number" id="f-park" min="0" placeholder="Qualquer"></div>
+    </div>
+    <div><label>Bairro (texto)</label><input type="text" id="f-bairro" placeholder="Ex.: Cidade Baixa"></div>
+    <div><h2>Portais</h2><div class="portals" id="f-portals"></div></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--txt)">
+      <input type="checkbox" id="f-new"> Somente novos de hoje</label>
+    <button id="btn-run">Buscar agora nos portais</button>
+    <button class="ghost" id="btn-save">Salvar filtros + regiao do mapa como busca</button>
+    <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
+    <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
+      ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
+      Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
+  </aside>
+  <section>
+    <div id="mapwrap">
+      <div id="map"></div>
+      <div class="maphint">Regiao do mapa: <span id="bbox-label">nenhuma (cidade inteira)</span>
+        <button class="ghost" id="btn-draw" style="padding:4px 10px;font-size:12px">Desenhar regiao</button>
+        <button class="ghost" id="btn-clearbbox" style="padding:4px 10px;font-size:12px">Limpar</button>
+      </div>
+    </div>
+    <div id="grid" class="loading">Carregando anuncios…</div>
+  </section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const PORTALS={quintoandar:'QuintoAndar',vivareal:'VivaReal',zap:'ZAP',imovelweb:'ImovelWeb',
+               auxiliadora:'Auxiliadora Predial',chavesnamao:'Chaves na Mao'};
+let bbox=null, rect=null, drawing=false, startPt=null;
+// mapa
+const map=L.map('map').setView([-30.0346,-51.2177],12);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+map.on('mousedown',e=>{if(drawing){startPt=e.latlng;}});
+map.on('mouseup',e=>{if(drawing&&startPt){
+  const b={min_lat:Math.min(startPt.lat,e.latlng.lat),max_lat:Math.max(startPt.lat,e.latlng.lat),
+           min_lon:Math.min(startPt.lng,e.latlng.lng),max_lon:Math.max(startPt.lng,e.latlng.lng)};
+  bbox=b; if(rect)map.removeLayer(rect);
+  rect=L.rectangle([[b.min_lat,b.min_lon],[b.max_lat,b.max_lon]],{color:'#22c55e'}).addTo(map);
+  $('bbox-label').textContent=b.min_lat.toFixed(3)+'..'+b.max_lat.toFixed(3)+' / '+b.min_lon.toFixed(3)+'..'+b.max_lon.toFixed(3);
+  drawing=false;startPt=null;load();}});
+$('btn-draw').onclick=()=>{drawing=true;$('bbox-label').textContent='arraste no mapa para desenhar…';};
+$('btn-clearbbox').onclick=()=>{bbox=null;if(rect)map.removeLayer(rect);rect=null;
+  $('bbox-label').textContent='nenhuma (cidade inteira)';load();};
+// portais checkboxes
+Object.entries(PORTALS).forEach(([k,v])=>{
+  const l=document.createElement('label');
+  l.innerHTML=`<input type="checkbox" value="${k}" checked> ${v}`;
+  $('f-portals').appendChild(l);});
+// fontes/status
+async function loadSources(){
+  const r=await (await fetch('/api/sources')).json();
+  $('sources').innerHTML=r.map(s=>{
+    const cls=s.last_status||'';
+    const txt=s.last_status?`${s.label}: ${s.active_listings} anuncios (${s.last_status})`:`${s.label}: sem varredura`;
+    return `<span class="chip ${cls}" title="${(s.last_message||'').replaceAll('"','')}">${txt}</span>`}).join('');
+  const st=await (await fetch('/api/stats')).json();
+  $('st-total').textContent=st.total;$('st-new').textContent=st.novos_hoje;
+  $('st-updated').textContent=st.ultimos_scrapes[0]?('atualizado '+new Date(st.ultimos_scrapes[0].ran_at).toLocaleString('pt-BR')):'';
+}
+// buscas salvas
+async function loadSearches(){
+  const r=await (await fetch('/api/searches')).json();
+  const sel=$('f-search');const cur=sel.value;
+  sel.innerHTML='<option value="">(filtros livres)</option>'+r.map(s=>`<option value="${s.id}">${s.nome}</option>`).join('');
+  if(cur)sel.value=cur; window._searches=r;
+}
+$('f-search').onchange=async()=>{
+  const s=(window._searches||[]).find(x=>String(x.id)===$('f-search').value);
+  if(s){$('f-max').value=s.max_total||'';$('f-bed').value=s.min_bedrooms||'';
+        $('f-park').value=s.min_parking||'';
+    if(s.bbox){bbox=s.bbox;if(rect)map.removeLayer(rect);
+      rect=L.rectangle([[s.bbox.min_lat,s.bbox.min_lon],[s.bbox.max_lat,s.bbox.max_lon]],{color:'#38bdf8'}).addTo(map);
+      map.fitBounds(rect.getBounds());
+      $('bbox-label').textContent='busca salva: '+s.nome;}}
+  load();};
+// cards
+const brl=v=>v==null?'—':'R$ '+Number(v).toLocaleString('pt-BR',{maximumFractionDigits:0});
+function card(l){
+  const foto=l.photo?`<img loading="lazy" src="${l.photo}" alt="" onerror="this.outerHTML='<div class=ph>sem foto</div>'">`:'<div class=ph>sem foto</div>';
+  const brk=(l.rent!=null||l.condo_iptu!=null||l.condo!=null)
+    ? `<div class="break">Aluguel ${brl(l.rent)} · Cond+IPTU ${brl(l.condo_iptu??((l.condo||0)+(l.iptu||0)||null))}</div>`:'';
+  const meta=[l.bedrooms!=null?l.bedrooms+' quartos':null,l.bathrooms!=null?l.bathrooms+' banh.':null,
+              l.parking!=null?l.parking+' vagas':null,l.area?l.area+' m²':null,l.bairro,l.furnished?'mobiliado':null]
+             .filter(Boolean).join(' · ');
+  return `<article class=card>${foto}<div class=body>
+    <div>${l.is_new?'<span class="badge new">NOVO</span> ':''}${(l.portais||[l.source]).map(p=>`<span class="badge src">${PORTALS[p]||p}</span>`).join(' ')}</div>
+    <div class=price>${brl(l.total_cost)} <small>/mes${l.total_cost==null?' (sem preco total)':''}</small></div>
+    ${brk}<div class=meta>${meta}</div>
+    <div style="font-size:13px;color:var(--mut)">${l.endereco||l.title||''}</div>
+    <a href="${l.url||'#'}" target="_blank" rel="noopener">Ver no portal →</a></div></article>`;
+}
+async function load(){
+  const qs=new URLSearchParams();
+  const sid=$('f-search').value; if(sid)qs.set('search_id',sid);
+  if($('f-max').value)qs.set('max_total',$('f-max').value);
+  if($('f-bed').value&&+$('f-bed').value>0)qs.set('min_bedrooms',$('f-bed').value);
+  if($('f-park').value&&+$('f-park').value>0)qs.set('min_parking',$('f-park').value);
+  if($('f-bairro').value)qs.set('bairro',$('f-bairro').value);
+  if($('f-new').checked)qs.set('only_new','true');
+  const grid=$('grid');grid.className='loading';grid.textContent='Buscando…';
+  try{
+    const r=await (await fetch('/api/listings?'+qs)).json();
+    grid.className='';
+    grid.innerHTML=r.items.length?r.items.map(card).join(''):'<div class=empty>Nenhum anuncio com esses filtros. Clique em “Buscar agora nos portais”.</div>';
+  }catch(e){grid.className='empty';grid.textContent='Erro ao carregar: '+e;}
+  loadSources();
+}
+let deb;document.querySelectorAll('aside input,aside select').forEach(el=>el.addEventListener('input',()=>{clearTimeout(deb);deb=setTimeout(load,350);}));
+$('btn-run').onclick=async()=>{
+  const b=$('btn-run');b.disabled=true;b.textContent='Buscando nos portais… (pode levar 1-2 min)';
+  const body=$('f-search').value?{search_id:+$('f-search').value}:{};
+  await fetch('/api/scrapes/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  b.disabled=false;b.textContent='Buscar agora nos portais';load();};
+$('btn-save').onclick=async()=>{
+  const nome=prompt('Nome da busca (ex.: Centro ate 3500, 2 quartos):');if(!nome)return;
+  const portals=[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value).join(',');
+  const r=await (await fetch('/api/searches',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({nome,bbox,max_total:+$('f-max').value||null,
+      min_bedrooms:+$('f-bed').value||null,min_parking:+$('f-park').value||null,portals})})).json();
+  await loadSearches();$('f-search').value=r.id;load();};
+loadSearches().then(load);
+</script>
+</body>
+</html>
