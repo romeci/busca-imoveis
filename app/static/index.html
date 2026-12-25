@@ -215,7 +215,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v32</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v33</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -382,11 +382,23 @@ window.toggleFav=async(id,btn)=>{
   }catch(e){}
 };
 // telas do mobile: padrao so anuncios; arrastar para o lado mostra o mapa
+let _fitDirty=true; // resultados mudaram desde a ultima abertura do mapa?
 function setView(showMap){
   $('pager').classList.toggle('show-map',!!showMap);
   if(showMap){ensureMap();
     requestAnimationFrame(()=>map&&map.invalidateSize());
-    setTimeout(()=>map&&map.invalidateSize(),350);}
+    setTimeout(()=>{
+      if(!map)return;
+      map.invalidateSize();
+      if(_fitDirty){
+        const pts=currentItems.filter(l=>l.lat!=null&&l.lon!=null).map(l=>[l.lat,l.lon]);
+        if(pts.length){
+          const b=L.latLngBounds(pts);
+          if(b.isValid())map.fitBounds(b.pad(0.15),{maxZoom:14});
+        }
+        _fitDirty=false;
+      }
+    },350);}
 }
 // abas: anuncios (texto) | mapa (icone) | favoritos (icone) — cada uma abre seu conteudo
 function setTab(tab){
@@ -662,7 +674,7 @@ async function load(append=false){
       shownAll=r.items.slice();
       if(r.items.length){grid.className='';grid.innerHTML=r.items.map(card).join('');}
     }
-    currentItems=shownAll; plotMarkers(shownAll); updatePagesInfo(r.count);
+    currentItems=shownAll; plotMarkers(shownAll); updatePagesInfo(r.count); _fitDirty=true;
     if(!r.items.length&&!append){grid.innerHTML='<div class=empty>Verificando…</div>';
       let hint='Nenhum anuncio com esses filtros. Clique em “Buscar agora nos portais”.';
       if(favMode)hint='Nenhum favorito por aqui ainda — toque no coração ♡ de um anúncio para favoritar (fica salvo sempre, mesmo limpando os filtros).';
