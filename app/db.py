@@ -39,6 +39,7 @@ def init():
           dedup_key TEXT,
           first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
           active INTEGER DEFAULT 1, seen_count INTEGER DEFAULT 1, geo_tried INTEGER DEFAULT 0,
+          parking_checked INTEGER DEFAULT 0,
           UNIQUE(source, external_id)
         );
         CREATE INDEX IF NOT EXISTS ix_listings_total ON listings(total_cost);
@@ -68,6 +69,8 @@ def init():
             c.execute("ALTER TABLE listings ADD COLUMN geo_tried INTEGER DEFAULT 0")
         if "fees_tried" not in cols:  # banco criado antes do enriquecimento de taxas
             c.execute("ALTER TABLE listings ADD COLUMN fees_tried INTEGER DEFAULT 0")
+        if "parking_checked" not in cols:  # verificacao de vagas pelo detalhe
+            c.execute("ALTER TABLE listings ADD COLUMN parking_checked INTEGER DEFAULT 0")
         # destrava reparo de vagas falsas (tentativas gastas em rodada bloqueada)
         c.execute("UPDATE listings SET fees_tried=0 WHERE parking=1 AND EXISTS "
                   "(SELECT 1 FROM listings d WHERE d.external_id=listings.external_id "
@@ -371,7 +374,8 @@ def pending_fees(limit=15):
             "     AND total_cost = rent)"
             " OR (parking=1 AND fees_tried<3 AND EXISTS (SELECT 1 FROM listings d"
             "     WHERE d.external_id=listings.external_id AND d.source!=listings.source"
-            "     AND d.parking IS NULL)))"
+            "     AND d.parking IS NULL))"
+            " OR (source IN ('vivareal','zap') AND parking_checked<3))"
             "ORDER BY first_seen DESC LIMIT ?", (limit,))]
 
 
@@ -398,7 +402,7 @@ def mark_fees(lid, condo, iptu, total, parking=None):
         for tid in alvos:
             c.execute(
                 "UPDATE listings SET condo=COALESCE(?,condo), iptu=COALESCE(?,iptu), "
-                "parking=COALESCE(?,parking), "
+                "parking=COALESCE(?,parking), parking_checked=parking_checked+1, "
                 "total_cost=COALESCE(?,total_cost), fees_tried=fees_tried+1 WHERE id=?",
                 (condo, iptu, parking, total_final, tid))
 
