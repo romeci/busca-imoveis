@@ -71,12 +71,40 @@
   .spinner{width:56px;height:56px;border-radius:50%;border:5px solid #263650;
     border-top-color:var(--acc);animation:spin .8s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
-  @media(max-width:900px){main{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line)}}
+  #btn-filters,#btn-close-filters,#btn-ver-resultados,#drawer-scrim{display:none}
+  /* ===== mobile: app em tela cheia, filtros no menu, mapa fixo, lista rola ===== */
+  @media(max-width:900px){
+    body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+    header{flex-wrap:nowrap;padding:10px 12px;gap:8px}
+    header h1{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+    header h1 small{display:none}
+    .stats{margin-left:auto;font-size:11px;gap:8px}
+    .stats b{font-size:14px}
+    #btn-install{font-size:12px;padding:6px 10px}
+    #btn-filters{display:block;background:var(--acc);color:#052e16;padding:8px 14px;font-size:14px}
+    main{display:flex;flex-direction:column;flex:1;min-height:0}
+    aside{position:fixed;top:0;left:0;bottom:0;width:min(88vw,350px);z-index:1002;
+      background:var(--bg);border-right:1px solid var(--line);overflow-y:auto;
+      transform:translateX(-105%);transition:transform .25s;padding:14px}
+    aside.open{transform:none;box-shadow:8px 0 32px rgba(0,0,0,.5)}
+    #btn-close-filters{display:block;width:100%;margin-bottom:12px}
+    #btn-ver-resultados{display:block;width:100%;margin-top:4px}
+    #drawer-scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.55);
+      z-index:1001;opacity:0;pointer-events:none;transition:opacity .25s}
+    #drawer-scrim.show{opacity:1;pointer-events:auto}
+    section{display:flex;flex-direction:column;flex:1;min-height:0}
+    #mapwrap{flex:none;padding:10px 12px 0}
+    #map{height:38dvh}
+    #grid{flex:1;overflow-y:auto;min-height:0;padding:12px;
+      grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+  }
 </style>
 </head>
 <body>
 <div id="overlay" aria-live="polite"><div class="spinner"></div><p id="overlay-text">Filtrando e carregando…</p></div>
+<div id="drawer-scrim"></div>
 <header>
+  <button id="btn-filters">Filtros</button>
   <h1>Busca de Imoveis <small>Aluguel em Porto Alegre e regiao — custo total: aluguel + condominio + IPTU</small></h1>
   <button id="btn-install" class="ghost" hidden style="padding:8px 14px">Instalar app</button>
   <div class="stats">
@@ -86,7 +114,8 @@
   </div>
 </header>
 <main>
-  <aside>
+  <aside id="filters">
+    <button id="btn-close-filters" class="ghost">Fechar filtros ✕</button>
     <div><h2>Busca salva</h2>
       <select id="f-search"><option value="">(filtros livres)</option></select>
     </div>
@@ -122,6 +151,7 @@
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
+    <button id="btn-ver-resultados">Ver resultados</button>
   </aside>
   <section>
     <div id="mapwrap">
@@ -255,6 +285,15 @@ async function loadSources(){
   $('st-total').textContent=st.total;$('st-new').textContent=st.novos_hoje;
   $('st-updated').textContent=st.ultimos_scrapes[0]?('atualizado '+new Date(st.ultimos_scrapes[0].ran_at).toLocaleString('pt-BR')):'';
 }
+// menu de filtros (mobile): abre/fecha o drawer lateral
+function openFilters(){$('filters').classList.add('open');$('drawer-scrim').classList.add('show');}
+function closeFilters(){$('filters').classList.remove('open');$('drawer-scrim').classList.remove('show');
+  setTimeout(()=>map.invalidateSize(),280);}
+$('btn-filters').onclick=openFilters;
+$('drawer-scrim').onclick=closeFilters;
+$('btn-close-filters').onclick=closeFilters;
+$('btn-ver-resultados').onclick=closeFilters;
+window.addEventListener('resize',()=>setTimeout(()=>map.invalidateSize(),200));
 // regioes e bairros (94 oficiais, agrupados por RGP)
 let totalBairros=0;
 async function loadBairros(){
@@ -464,7 +503,7 @@ $('btn-run').onclick=async()=>{
   try{await apiFetch('/api/scrapes/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
   catch(e){}
   hideLoader();
-  b.disabled=false;b.textContent='Buscar agora nos portais';load();};
+  b.disabled=false;b.textContent='Buscar agora nos portais';closeFilters();load();};
 $('btn-save').onclick=async()=>{
   const nome=prompt('Nome da busca (ex.: Centro ate 3500, 2 quartos):');if(!nome)return;
   const portals=[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value).join(',');
