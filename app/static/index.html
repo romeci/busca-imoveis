@@ -211,7 +211,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v36</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v37</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -275,6 +275,7 @@ function ensureMap(){
   map.on('mousemove',e=>{if(drawing&&startPt&&preview)preview.setBounds([startPt,e.latlng]);});
   map.on('mouseup',()=>finishDraw(false));
   if(currentItems.length)plotMarkers(currentItems);
+  drawGpsMarker();
   if(bbox)drawRect('#22c55e');
   setTimeout(()=>map&&map.invalidateSize(),60);
   return map;
@@ -331,17 +332,16 @@ $('btn-geo').onclick=()=>{
     // GPS serve SO para centralizar/zoom onde voce esta: nao filtra
     // resultados, nao desenha area — voce navega pelo mapa livremente.
     const lat=pos.coords.latitude, lon=pos.coords.longitude;
-    setGps(lat,lon); // vira o radar padrao (ordenacao perto de mim)
-    ensureMap();
-    if(myMarker)map.removeLayer(myMarker);
-    myMarker=L.circleMarker([lat,lon],{radius:9,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1})
-      .addTo(map).bindPopup('Voce esta aqui').openPopup();
+    setGps(lat,lon); // persiste (localStorage): vira o radar padrao ate localizar de novo
+    ensureMap(); drawGpsMarker();
     map.flyTo([lat,lon],14);
-    $('bbox-label').textContent='voce esta aqui';
+    if(gpsPos.bairro)$('bbox-label').textContent='voce: '+gpsPos.bairro;
+    else $('bbox-label').textContent='voce esta aqui';
     fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&accept-language=pt-BR`)
       .then(r=>r.json()).then(j=>{
         const b=j.address?.suburb||j.address?.neighbourhood||j.address?.city;
-        if(b)$('bbox-label').textContent=`voce: ${b}`;})
+        if(b){gpsPos.bairro=b;try{localStorage.setItem(GPS_KEY,JSON.stringify(gpsPos));}catch(e){}
+          $('bbox-label').textContent='voce: '+b;}})
       .catch(()=>{});
     load(); // reordena pelo radar (mesmos filtros, nova ordem)
   },err=>{$('bbox-label').textContent='localizacao negada/indisponivel: '+err.message;},
@@ -574,10 +574,19 @@ function updateOrderLabel(){
   const o=document.querySelector('#f-order option[value="nearest"]');
   if(o)o.textContent=gpsPos?'Mais perto de mim (padrao)':'Mais perto do Centro Historico (padrao)';}
 function setGps(lat,lon){
-  gpsPos={lat,lon};
+  gpsPos={lat,lon,at:new Date().toISOString(),bairro:null};
   try{localStorage.setItem(GPS_KEY,JSON.stringify(gpsPos));}catch(e){}
   updateOrderLabel();}
+function drawGpsMarker(){
+  if(!gpsPos||!map)return;
+  if(myMarker)map.removeLayer(myMarker);
+  myMarker=L.circleMarker([gpsPos.lat,gpsPos.lon],{radius:9,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1})
+    .addTo(map).bindPopup('Sua localizacao salva');
+  if(gpsPos.bairro)$('bbox-label').textContent='voce: '+gpsPos.bairro;
+  else if(gpsPos.at)$('bbox-label').textContent='voce (localizacao salva)';
+}
 updateOrderLabel();
+if(gpsPos&&gpsPos.lat!=null)$('bbox-label').textContent=gpsPos.bairro?('voce: '+gpsPos.bairro):'voce (localizacao salva)';
 function persist(){
   const st={max:$('f-max').value,bed:$('f-bed').value,
     park:$('f-park').value,bairros:checkedBairros(),regiao:$('f-regiao').value,bbox:bbox||null,
