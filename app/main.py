@@ -102,14 +102,19 @@ def seed():
             portais = [p.strip() for p in (s.get("portals") or "").split(",") if p.strip()]
             if "guarida" not in portais:
                 portais.append("guarida")
-            if novo and (novo != (s.get("bairros") or "") or ",".join(portais) != (s.get("portals") or "")):
-                db.save_search({**s, "bairros": novo, "portals": ",".join(portais)})
+            upd = {**s, "bairros": novo, "portals": ",".join(portais)}
+            # filtro padrao inicial pedido: ate 2500 total, 1+ quartos, 1+ vaga
+            if (s.get("nome") or "").startswith("Porto Alegre") and s.get("max_total") is None:
+                upd.update({"max_total": 2500, "min_bedrooms": 1, "min_parking": 1})
+            if novo and upd != s:
+                db.save_search(upd)
         return
     db.save_search({
         "nome": "Porto Alegre — Centro",
         "cidade": "Porto Alegre", "uf": "RS",
         "bbox": {"min_lat": -30.085, "max_lat": -29.995, "min_lon": -51.275, "max_lon": -51.145},
         "bairros": ",".join(bairros_poa.REGIOES["Centro (RGP-1)"]),
+        "max_total": 2500, "min_bedrooms": 1, "min_parking": 1,
         "intervalo_min": INTERVALO,
     })
 

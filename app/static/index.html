@@ -194,7 +194,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v21</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v22</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -668,6 +668,8 @@ $('btn-save').onclick=async()=>{
   await loadSearches();$('f-search').value=r.id;load();};
 Promise.all([loadSearches(),loadBairros()]).then(async()=>{
   const rest=restore();
+  if(!rest){ // primeiro acesso: filtro padrao 2500 total, 1+ quartos, 1+ vaga
+    $('f-max').value='2500';$('f-bed').value='1';$('f-park').value='1';}
   if(window.innerWidth>900)ensureMap(); // desktop: mapa visivel desde o inicio
   if(await processDeepLink())return;
   if(rest){load();return;}
