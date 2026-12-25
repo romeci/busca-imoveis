@@ -149,31 +149,38 @@ def geocoder():
             time.sleep(60)
 
 
+def enrich_one(l):
+    """Uma tentativa de enriquecer (detalhe proprio ou do irmao Viva/ZAP).
+    Retorna True se conseguiu gravar algo util."""
+    condo, iptu, total, parking = enrich_fees(l["url"], l["source"])
+    if parking is None and l["source"] in ("vivareal", "zap"):
+        # detalhe do outro portal (mesmo imovel/grupo) destrava
+        with db.conn() as c:
+            sib = c.execute(
+                "SELECT url,source FROM listings WHERE external_id=? "
+                "AND source!=? AND url IS NOT NULL LIMIT 1",
+                (l["external_id"], l["source"])).fetchone()
+        if sib:
+            condo2, iptu2, total2, parking2 = enrich_fees(sib["url"], sib["source"])
+            if parking2 is not None:
+                condo, iptu, total, parking = condo2, iptu2, total2, parking2
+    if condo is None and iptu is None and parking is None:
+        return False  # detalhe bloqueado/falhou: nao gasta tentativa
+    db.mark_fees(l["id"], condo, iptu, total, parking)
+    return True
+
+
 def fees_enricher():
-    """Completa condominio/IPTU dos anuncios pela pagina de detalhe (lotes,
-    com pausa entre requests). Roda sempre: anuncios novos entram na fila."""
+    """Completa condominio/IPTU/vagas dos anuncios pela pagina de detalhe
+    (lotes, com pausa entre requests). Roda sempre: novos entram na fila."""
     while True:
         try:
             lote = db.pending_fees(25)
             algum_ok = False
             for l in lote:
-                condo, iptu, total, parking = enrich_fees(l["url"], l["source"])
-                if parking is None and l["source"] in ("vivareal", "zap"):
-                    # detalhe do outro portal (mesmo imovel/grupo) destrava
-                    with db.conn() as c:
-                        sib = c.execute(
-                            "SELECT url,source FROM listings WHERE external_id=? "
-                            "AND source!=? AND url IS NOT NULL LIMIT 1",
-                            (l["external_id"], l["source"])).fetchone()
-                    if sib:
-                        condo2, iptu2, total2, parking2 = enrich_fees(sib["url"], sib["source"])
-                        if parking2 is not None:
-                            condo, iptu, total, parking = condo2, iptu2, total2, parking2
-                if condo is None and iptu is None and parking is None:
-                    continue  # detalhe bloqueado/falhou: nao gasta tentativa
-                algum_ok = True
-                db.mark_fees(l["id"], condo, iptu, total, parking)
-                time.sleep(1.0)
+                if enrich_one(l):
+                    algum_ok = True
+                    time.sleep(1.0)
             if not lote or not algum_ok:
                 time.sleep(30 if lote else 60)
         except Exception:
@@ -275,6 +282,22 @@ async def toggle_favorite(lid: int, request: Request, x_api_key: str | None = He
         raise HTTPException(404, "anuncio nao encontrado")
     favorited, ids = r
     return {"favorited": favorited, "ids": ids}
+
+
+@app.post("/api/listings/{lid}/enrich")
+def enrich_listing(lid: int, x_api_key: str | None = Header(None)):
+    """Repara um anuncio na hora (taxas/vagas pelo detalhe, com fallback irmao)."""
+    guard(x_api_key)
+    with db.conn() as c:
+        row = c.execute("SELECT id,source,external_id,url FROM listings WHERE id=?",
+                        (lid,)).fetchone()
+    if not row:
+        raise HTTPException(404, "anuncio nao encontrado")
+    ok = enrich_one(dict(row))
+    with db.conn() as c:
+        r = c.execute("SELECT parking,condo,iptu,total_cost FROM listings WHERE id=?",
+                      (lid,)).fetchone()
+    return {"ok": ok, **(dict(r) if r else {})}
 
 
 @app.get("/api/searches")
