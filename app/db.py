@@ -393,8 +393,9 @@ def favorite_ids():
         return {r[0] for r in c.execute("SELECT listing_id FROM favorites")}
 
 
-def toggle_favorite(lid):
-    """Favorita/desfavorita o anuncio e seus duplicados entre portais."""
+def toggle_favorite(lid, target=None):
+    """Favorita/desfavorita (ou forca o estado `target`) o anuncio e
+    seus duplicados entre portais. Retorna (favorited, ids)."""
     with conn() as c:
         row = c.execute("SELECT dedup_key FROM listings WHERE id=?", (lid,)).fetchone()
         if not row:
@@ -406,7 +407,10 @@ def toggle_favorite(lid):
         atual = c.execute(
             f"SELECT COUNT(*) FROM favorites WHERE listing_id IN ({','.join('?' * len(ids))})",
             ids).fetchone()[0] > 0
-        if atual:
+        desejado = atual if target is None else bool(target)
+        if target is None:
+            desejado = not atual
+        if not desejado:
             c.execute(f"DELETE FROM favorites WHERE listing_id IN ({','.join('?' * len(ids))})", ids)
             return False, ids
         c.executemany("INSERT OR IGNORE INTO favorites (listing_id,created_at) VALUES (?,?)",

@@ -232,10 +232,14 @@ def listing(lid: int):
 
 
 @app.post("/api/listings/{lid}/favorite")
-def toggle_favorite(lid: int, x_api_key: str | None = Header(None)):
-    """Favorita/desfavorita (inclui duplicados do mesmo imovel entre portais)."""
+async def toggle_favorite(lid: int, request: Request, x_api_key: str | None = Header(None)):
+    """Alterna favorito ou forca {"favorite": true/false} (inclui duplicados)."""
     guard(x_api_key)
-    r = db.toggle_favorite(lid)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    r = db.toggle_favorite(lid, body.get("favorite"))
     if r is None:
         raise HTTPException(404, "anuncio nao encontrado")
     favorited, ids = r

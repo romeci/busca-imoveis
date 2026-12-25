@@ -69,6 +69,8 @@
   .fav-btn-txt{background:#fff;border:1px solid #cbd5e1;border-radius:8px;color:#0f172a;
     padding:6px 12px;font-weight:700;cursor:pointer;margin-top:8px}
   .fav-btn-txt.on{color:#dc2626;border-color:#dc2626}
+  .card{scroll-margin-top:90px}
+  .card.highlight{outline:3px solid var(--acc2);outline-offset:-3px}
   .card-actions{display:flex;gap:10px;margin-top:auto;padding-top:10px}
   .act-btn{width:42px;height:42px;margin:0;border-radius:999px;display:inline-flex;
     align-items:center;justify-content:center;background:var(--card);
@@ -192,7 +194,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v20</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v21</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -378,8 +380,38 @@ function setTab(tab){
   $('vt-map').classList.toggle('on',tab==='mapa');
   $('vt-favs').classList.toggle('on',tab==='favoritos');
   setView(tab==='mapa');
-  load();
+  return load();
 }
+window.shareListing=async id=>{
+  const link=location.origin+'/?fav='+id;
+  const titulo='Busca de Imóveis';
+  const texto='Olha este anúncio que encontrei';
+  if(navigator.share){
+    try{await navigator.share({title:titulo,text:texto,url:link});return;}catch(e){return;}
+  }
+  try{await navigator.clipboard.writeText(link);alert('Link copiado — quem abrir já favorita no app:\n'+link);}
+  catch(e){prompt('Copie o link:',link);}
+};
+let _deepBusy=false;
+async function processDeepLink(){
+  const favId=new URLSearchParams(location.search).get('fav');
+  if(!favId||_deepBusy)return false;
+  _deepBusy=true;
+  history.replaceState({},'',location.pathname);
+  try{
+    await apiFetch(`/api/listings/${favId}/favorite`,{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({favorite:true})});
+  }catch(e){}
+  // limpa filtros para o anuncio aparecer com certeza na aba
+  $('f-search').value='';$('f-max').value='';$('f-bed').value='';$('f-park').value='';
+  setCheckedBairros([]);$('f-regiao').value='';bbox=null;
+  await setTab('favoritos');
+  const el=document.querySelector(`[data-listing-id="${favId}"]`);
+  if(el){el.scrollIntoView({behavior:'smooth',block:'center'});
+    el.classList.add('highlight');setTimeout(()=>el.classList.remove('highlight'),4000);}
+  return true;
+}
+window.addEventListener('pageshow',()=>{processDeepLink();});
 $('vt-cards').onclick=()=>setTab('anuncios');
 $('vt-map').onclick=()=>setTab('mapa');
 $('vt-favs').onclick=()=>setTab('favoritos');
@@ -480,13 +512,14 @@ function card(l){
               l.dist_centro_km!=null?('a '+String(l.dist_centro_km).replace('.',',')+' km do Centro Historico'):null,
               l.furnished?'mobiliado':null]
              .filter(Boolean).join(' · ');
-  return `<article class=card>${foto}<div class=body>
+  return `<article class="card" data-listing-id="${l.id}">${foto}<div class=body>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${l.is_new?'<span class="badge new">NOVO</span>':''}${(l.portais||[l.source]).map(p=>`<span class="badge src">${PORTALS[p]||p}</span>`).join(' ')}<button class="fav-btn ${l.favorited?'on':''}" data-fav="${l.id}" onclick="toggleFav(${l.id},this)" title="Favoritar">${heartSvg(l.favorited)}</button></div>
     <div class=price>${brl(l.total_cost)} <small>/mes${l.total_cost==null?' (sem preco total)':''}</small></div>
     ${brk}<div class=meta>${meta}</div>
     <div style="font-size:13px;color:var(--mut)">${l.endereco||l.title||''}</div>
     <div class="card-actions">
       ${l.lat!=null?`<button class="act-btn" onclick="flyTo(${l.id})" title="Ver no mapa" aria-label="Ver no mapa"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></button>`:''}
+      <button class="act-btn" onclick="shareListing(${l.id})" title="Compartilhar" aria-label="Compartilhar"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></button>
       <a class="act-btn" href="${l.url||'#'}" target="_blank" rel="noopener" title="Ver no portal" aria-label="Ver no portal"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
     </div></div></article>`;
 }
@@ -499,7 +532,8 @@ function popupHtml(l){
     <div class=m>${meta}</div>
     <div class=m><b>${l.bairro||''}</b>${l.endereco?' — '+l.endereco:''}</div>
     <div class=m>${(l.portais||[l.source]).map(p=>PORTALS[p]||p).join(' + ')}</div>
-    <button class="fav-btn-txt ${l.favorited?'on':''}" data-fav="${l.id}" onclick="toggleFav(${l.id},this)">${l.favorited?'♥ Favoritado':'♡ Favoritar'}</button><br>
+    <button class="fav-btn-txt ${l.favorited?'on':''}" data-fav="${l.id}" onclick="toggleFav(${l.id},this)">${l.favorited?'♥ Favoritado':'♡ Favoritar'}</button>
+    <button class="fav-btn-txt" onclick="shareListing(${l.id})">Compartilhar</button><br>
     <a href="${l.url||'#'}" target="_blank" rel="noopener">Abrir no portal →</a></div>`;
 }
 function plotMarkers(items){
@@ -632,9 +666,10 @@ $('btn-save').onclick=async()=>{
     body:JSON.stringify({nome,bbox,bairros:checkedBairros().join(','),max_total:+$('f-max').value||null,
       min_bedrooms:+$('f-bed').value||null,min_parking:+$('f-park').value||null,portals})})).json();
   await loadSearches();$('f-search').value=r.id;load();};
-Promise.all([loadSearches(),loadBairros()]).then(()=>{
+Promise.all([loadSearches(),loadBairros()]).then(async()=>{
   const rest=restore();
   if(window.innerWidth>900)ensureMap(); // desktop: mapa visivel desde o inicio
+  if(await processDeepLink())return;
   if(rest){load();return;}
   const sel=$('f-search');
   if(sel.options.length>1){sel.selectedIndex=1;sel.onchange();}
