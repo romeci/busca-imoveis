@@ -193,7 +193,24 @@ $('btn-install').onclick=async()=>{
   await deferredInstall.userChoice; deferredInstall=null; $('btn-install').hidden=true;};
 window.addEventListener('appinstalled',()=>{$('btn-install').hidden=true;});
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
+  window.addEventListener('load',async()=>{
+    try{
+      const tinhaController=!!navigator.serviceWorker.controller;
+      const reg=await navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'});
+      // checa versao nova de tempos em tempos e ao voltar para o app
+      setInterval(()=>reg.update().catch(()=>{}),60000);
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)reg.update().catch(()=>{});});
+      reg.addEventListener('updatefound',()=>{
+        const nw=reg.installing; if(!nw)return;
+        nw.addEventListener('statechange',()=>{
+          // versao nova instalada com app ja aberto/instalado: recarrega p/ assumir
+          if(nw.state==='installed'&&tinhaController){
+            const agora=Date.now(), ultimo=+sessionStorage.getItem('pwa-reload-em')||0;
+            if(agora-ultimo>30000){sessionStorage.setItem('pwa-reload-em',String(agora));location.reload();}
+          }});
+      });
+    }catch(e){}
+  });
 }
 // geolocalizacao: pede permissao, marca voce e filtra pelo raio escolhido
 let myMarker=null;

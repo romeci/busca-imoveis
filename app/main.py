@@ -276,19 +276,23 @@ def scrapes(limit: int = 30):
 @app.get("/manifest.webmanifest")
 def manifest():
     return FileResponse(STATIC / "manifest.webmanifest",
-                        media_type="application/manifest+json")
+                        media_type="application/manifest+json",
+                        headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/sw.js")
 def service_worker():
     # na raiz para o escopo do PWA ser "/" (script em /static so controlaria /static)
+    # no-cache: o navegador sempre compara os bytes e atualiza o PWA sozinho
     return FileResponse(STATIC / "sw.js", media_type="application/javascript",
-                        headers={"Service-Worker-Allowed": "/"})
+                        headers={"Service-Worker-Allowed": "/",
+                                 "Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
 @app.get("/")
 def root():
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html",
+                        headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
