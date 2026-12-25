@@ -57,8 +57,9 @@
   .badge.src{background:#1e3a5f;color:#93c5fd}
   .badge.new{background:var(--warn);color:#451a03}
   #btn-favs.on{background:var(--acc);color:#052e16;border-color:var(--acc)}
-  .fav-btn{margin-left:auto;background:transparent;border:0;color:#64748b;font-size:22px;
-    line-height:1;cursor:pointer;padding:4px 8px}
+  .fav-btn{margin-left:auto;flex:none;width:36px;height:36px;display:inline-flex;
+    align-items:center;justify-content:center;background:transparent;border:0;
+    color:#64748b;cursor:pointer;padding:0}
   .fav-btn.on{color:#ef4444}
   .fav-btn-txt{background:#fff;border:1px solid #cbd5e1;border-radius:8px;color:#0f172a;
     padding:6px 12px;font-weight:700;cursor:pointer;margin-top:8px}
@@ -131,7 +132,7 @@
   <button id="btn-filters">Filtros</button>
   <h1>Busca de Imoveis <small>Aluguel em Porto Alegre e regiao — custo total: aluguel + condominio + IPTU</small></h1>
   <button id="btn-install" class="ghost" hidden style="padding:8px 14px">Instalar app</button>
-  <button id="btn-favs" class="ghost" style="padding:8px 14px">★ Favoritos (<span id="fav-count">0</span>)</button>
+  <button id="btn-favs" class="ghost" style="padding:8px 14px">♥ Favoritos (<span id="fav-count">0</span>)</button>
   <div class="stats">
     <span><b id="st-total">–</b> anuncios</span>
     <span><b id="st-new">–</b> novos hoje</span>
@@ -173,7 +174,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v8</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v9</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -183,7 +184,7 @@
     <div id="view-toggle">
       <button id="vt-cards" class="on">Anúncios</button>
       <button id="vt-map" aria-label="Mapa" title="Mapa"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" style="display:block;margin:auto"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg></button>
-      <button id="vt-favs" aria-label="Favoritos" title="Favoritos">★</button>
+      <button id="vt-favs" aria-label="Favoritos" title="Favoritos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
     </div>
     <div id="pager">
       <div id="cards-view">
@@ -339,7 +340,7 @@ window.toggleFav=async(id,btn)=>{
     document.querySelectorAll(`[data-fav="${id}"]`).forEach(b=>{
       b.classList.toggle('on',r.favorited);
       if(b.classList.contains('fav-btn-txt'))b.innerHTML=r.favorited?'♥ Favoritado':'♡ Favoritar';
-      else b.textContent=r.favorited?'♥':'♡';});
+      else b.innerHTML=heartSvg(r.favorited);});
     loadSources();
     if(favMode&&!r.favorited)load();
   }catch(e){}
@@ -450,6 +451,9 @@ $('f-search').onchange=async()=>{
   load();};
 // cards
 const brl=v=>v==null?'—':'R$ '+Number(v).toLocaleString('pt-BR',{maximumFractionDigits:0});
+function heartSvg(filled){
+  return `<svg width="20" height="20" viewBox="0 0 24 24" fill="${filled?'currentColor':'none'}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
+}
 function card(l){
   const foto=l.photo?`<img loading="lazy" referrerpolicy="no-referrer" src="${l.photo}" alt="" onerror="this.outerHTML='<div class=ph>sem foto</div>'">`:'<div class=ph>sem foto</div>';
   const brk=(l.rent!=null||l.condo_iptu!=null||l.condo!=null)
@@ -460,7 +464,7 @@ function card(l){
               l.furnished?'mobiliado':null]
              .filter(Boolean).join(' · ');
   return `<article class=card>${foto}<div class=body>
-    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${l.is_new?'<span class="badge new">NOVO</span>':''}${(l.portais||[l.source]).map(p=>`<span class="badge src">${PORTALS[p]||p}</span>`).join(' ')}<button class="fav-btn ${l.favorited?'on':''}" data-fav="${l.id}" onclick="toggleFav(${l.id},this)" title="Favoritar">${l.favorited?'♥':'♡'}</button></div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${l.is_new?'<span class="badge new">NOVO</span>':''}${(l.portais||[l.source]).map(p=>`<span class="badge src">${PORTALS[p]||p}</span>`).join(' ')}<button class="fav-btn ${l.favorited?'on':''}" data-fav="${l.id}" onclick="toggleFav(${l.id},this)" title="Favoritar">${heartSvg(l.favorited)}</button></div>
     <div class=price>${brl(l.total_cost)} <small>/mes${l.total_cost==null?' (sem preco total)':''}</small></div>
     ${brk}<div class=meta>${meta}</div>
     <div style="font-size:13px;color:var(--mut)">${l.endereco||l.title||''}</div>
