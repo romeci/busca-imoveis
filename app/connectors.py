@@ -731,7 +731,7 @@ def wimoveis(search):
     out, seen = [], set()
     for pag in range(1, 3):
         u = base + (f"?pagina={pag}" if pag > 1 else "")
-        code, html = fetch(u)
+        code, html = fetch(u, proxy=True)
         if code == 403:
             if pag == 1 and not out:
                 return [], "blocked", "Wimoveis bloqueou o acesso automatizado (403)"
@@ -754,7 +754,7 @@ def creditoreal(search):
     out, seen = [], set()
     for pag in range(1, 4):
         u = base + (f"?pagina={pag}" if pag > 1 else "")
-        code, html = fetch(u)
+        code, html = fetch(u, proxy=True)
         if code == 403:
             if pag == 1 and not out:
                 return [], "blocked", "Credito Real bloqueou o acesso automatizado (403)"
@@ -815,7 +815,7 @@ def rentola(search):
     cidade = slug(search.get("cidade", "Porto Alegre"))
     return jsonld_connector("rentola",
                             f"https://rentola.com.br/alugar/apartamento/{cidade}",
-                            paginas=2)
+                            paginas=2, proxy=True)
 
 
 CONNECTORS = {
