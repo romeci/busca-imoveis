@@ -507,7 +507,9 @@ function updatePagesInfo(total){
 $('btn-more').onclick=()=>{pageOffset+=120;load(true);};
 async function load(append=false){
   showLoader('Filtrando e carregando…');
-  if(!append){pageOffset=0;shownAll=[];markers.clearLayers();
+  let grid=$('grid');
+  try{
+  if(!append){pageOffset=0;shownAll=[];if(markers)markers.clearLayers();
     for(const k in markerById)delete markerById[k];updatePagesInfo(0);}
   const qs=new URLSearchParams();
   qs.set('limit','120');qs.set('offset',String(pageOffset));
@@ -522,9 +524,7 @@ async function load(append=false){
   if(selP.length&&selP.length<Object.keys(PORTALS).length)qs.set('portal',selP.join(','));
   qs.set('order',$('f-order').value||'nearest');
   if($('f-new').checked)qs.set('only_new','true');
-  const grid=$('grid');
   if(!append){grid.className='loading';grid.textContent='Buscando…';}
-  try{
     const r=await (await apiFetch('/api/listings?'+qs)).json();
     grid.className='';
     if(append){
