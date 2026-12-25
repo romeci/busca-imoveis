@@ -187,12 +187,12 @@ except ImportError:
 CENTRO_HISTORICO = (-30.0285, -51.2245)  # Praca da Matriz, Centro Historico
 
 
-def dist_centro_km(l):
+def dist_centro_km(l, ref=None):
     import math
     lat, lon = l.get("lat"), l.get("lon")
     if lat is None or lon is None:
         return None
-    la1, lo1 = CENTRO_HISTORICO
+    la1, lo1 = ref or CENTRO_HISTORICO
     p1, p2 = math.radians(la1), math.radians(lat)
     dphi = math.radians(lat - la1)
     dl = math.radians(lon - lo1)
@@ -351,15 +351,22 @@ def query_listings(q):
         g["furnished"] = bool(g.get("furnished"))
         g["is_new"] = (g.get("first_seen") or "")[:10] == now()[:10]
         out.append(g)
+    _ref = None
+    try:
+        if q.get("ref_lat") is not None and q.get("ref_lon") is not None:
+            _ref = (float(q["ref_lat"]), float(q["ref_lon"]))
+    except Exception:
+        _ref = None
     for g in out:
-        g["dist_centro_km"] = dist_centro_km(g)
+        g["dist_ref_km"] = dist_centro_km(g, _ref)
+        g["dist_centro_km"] = g["dist_ref_km"]
     ordem = q.get("order") or "nearest"  # padrao: mais perto do Centro Historico
     if ordem == "price":
         out.sort(key=lambda g: (g["total_cost"] is None, g["total_cost"] or 0))
     elif ordem == "new":
         out.sort(key=lambda g: g.get("first_seen") or "", reverse=True)
     else:
-        out.sort(key=lambda g: (g["dist_centro_km"] is None, g["dist_centro_km"] or 0,
+        out.sort(key=lambda g: (g["dist_ref_km"] is None, g["dist_ref_km"] or 0,
                                 g["total_cost"] is None, g["total_cost"] or 0))
     return len(out), out[offset:offset + limit]
 

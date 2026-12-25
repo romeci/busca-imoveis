@@ -215,7 +215,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v33</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v34</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -334,6 +334,7 @@ $('btn-geo').onclick=()=>{
     // GPS serve SO para centralizar/zoom onde voce esta: nao filtra
     // resultados, nao desenha area — voce navega pelo mapa livremente.
     const lat=pos.coords.latitude, lon=pos.coords.longitude;
+    setGps(lat,lon); // vira o radar padrao (ordenacao perto de mim)
     ensureMap();
     if(myMarker)map.removeLayer(myMarker);
     myMarker=L.circleMarker([lat,lon],{radius:9,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1})
@@ -345,6 +346,7 @@ $('btn-geo').onclick=()=>{
         const b=j.address?.suburb||j.address?.neighbourhood||j.address?.city;
         if(b)$('bbox-label').textContent=`voce: ${b}`;})
       .catch(()=>{});
+    load(); // reordena pelo radar (mesmos filtros, nova ordem)
   },err=>{$('bbox-label').textContent='localizacao negada/indisponivel: '+err.message;},
   {enableHighAccuracy:true,timeout:15000,maximumAge:60000});
 };
@@ -537,7 +539,7 @@ function card(l){
     ? `<div class="break">Aluguel ${brl(l.rent)} · Cond+IPTU ${brl(l.condo_iptu??((l.condo||0)+(l.iptu||0)||null))}</div>`:'';
   const meta=[l.bedrooms!=null?l.bedrooms+' quartos':null,l.bathrooms!=null?l.bathrooms+' banh.':null,
               l.parking!=null?l.parking+' vagas':null,l.area?l.area+' m²':null,l.bairro,
-              l.dist_centro_km!=null?('a '+String(l.dist_centro_km).replace('.',',')+' km do Centro Historico'):null,
+              l.dist_ref_km!=null?('a '+String(l.dist_ref_km).replace('.',',')+' km '+(gpsPos?'de voce':'do Centro Historico')):null,
               l.furnished?'mobiliado':null]
              .filter(Boolean).join(' · ');
   return `<article class="card" data-listing-id="${l.id}">${foto}<div class=body>
@@ -581,6 +583,18 @@ window.flyTo=id=>{
     setTimeout(()=>markerById[id]&&markerById[id].openPopup(),850);},380);};
 // persistencia dos filtros no navegador (ate limpar)
 const LSKEY='busca-imoveis-filtros-v2'; // v2 descarta o raio de GPS salvo em v1
+// radar padrao = voce: GPS autorizado uma vez fica salvo e ordena perto de voce
+const GPS_KEY='busca-imoveis-gps-v1';
+let gpsPos=null;
+try{gpsPos=JSON.parse(localStorage.getItem(GPS_KEY));}catch(e){}
+function updateOrderLabel(){
+  const o=document.querySelector('#f-order option[value="nearest"]');
+  if(o)o.textContent=gpsPos?'Mais perto de mim (padrao)':'Mais perto do Centro Historico (padrao)';}
+function setGps(lat,lon){
+  gpsPos={lat,lon};
+  try{localStorage.setItem(GPS_KEY,JSON.stringify(gpsPos));}catch(e){}
+  updateOrderLabel();}
+updateOrderLabel();
 function persist(){
   const st={search_id:$('f-search').value||'',max:$('f-max').value,bed:$('f-bed').value,
     park:$('f-park').value,bairros:checkedBairros(),regiao:$('f-regiao').value,bbox:bbox||null,
@@ -660,6 +674,7 @@ async function load(append=false){
   const selP=[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value);
   if(selP.length&&selP.length<Object.keys(PORTALS).length)qs.set('portal',selP.join(','));
   qs.set('order',$('f-order').value||'nearest');
+  if(gpsPos){qs.set('ref_lat',gpsPos.lat);qs.set('ref_lon',gpsPos.lon);}
   if($('f-new').checked)qs.set('only_new','true');
   if(favMode)qs.set('favorites','1');
   if(!append){grid.className='loading';grid.textContent='Buscando…';}
