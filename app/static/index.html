@@ -82,7 +82,7 @@
     .stats b{font-size:14px}
     #btn-install{font-size:12px;padding:6px 10px}
     #btn-filters{display:block;background:var(--acc);color:#052e16;padding:8px 14px;font-size:14px}
-    main{display:flex;flex-direction:column;flex:1;min-height:0}
+    main{display:flex;flex-direction:column;flex:1;min-height:0;height:auto}
     aside{position:fixed;top:0;left:0;bottom:0;width:min(88vw,350px);z-index:1002;
       background:var(--bg);border-right:1px solid var(--line);overflow-y:auto;
       transform:translateX(-105%);transition:transform .25s;padding:14px}
@@ -95,8 +95,8 @@
     section{display:flex;flex-direction:column;flex:1;min-height:0}
     #mapwrap{flex:none;padding:10px 12px 0}
     #map{height:38dvh}
-    #grid{flex:1;overflow-y:auto;min-height:0;padding:12px;
-      grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+    #grid{display:block;flex:1;overflow-y:auto;min-height:0;padding:12px}
+    #grid .card{margin-bottom:14px;height:auto}
   }
 </style>
 </head>
