@@ -39,7 +39,7 @@ def init():
           dedup_key TEXT,
           first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
           active INTEGER DEFAULT 1, seen_count INTEGER DEFAULT 1, geo_tried INTEGER DEFAULT 0,
-          parking_checked INTEGER DEFAULT 0,
+          parking_checked INTEGER DEFAULT 0, verified INTEGER DEFAULT 0,
           UNIQUE(source, external_id)
         );
         CREATE INDEX IF NOT EXISTS ix_listings_total ON listings(total_cost);
@@ -71,6 +71,8 @@ def init():
             c.execute("ALTER TABLE listings ADD COLUMN fees_tried INTEGER DEFAULT 0")
         if "parking_checked" not in cols:  # verificacao de vagas pelo detalhe
             c.execute("ALTER TABLE listings ADD COLUMN parking_checked INTEGER DEFAULT 0")
+        if "verified" not in cols:  # campos conferidos na pagina de detalhe
+            c.execute("ALTER TABLE listings ADD COLUMN verified INTEGER DEFAULT 0")
         # destrava reparo de vagas falsas (tentativas gastas em rodada bloqueada)
         c.execute("UPDATE listings SET fees_tried=0 WHERE parking=1 AND EXISTS "
                   "(SELECT 1 FROM listings d WHERE d.external_id=listings.external_id "
@@ -240,6 +242,9 @@ def query_listings(q):
             where.append("source=?"); params.append(fontes[0])
         elif fontes:
             where.append(f"source IN ({','.join('?' * len(fontes))})"); params.extend(fontes)
+    # Filtro ativo = resultado comprovavel: VivaReal/ZAP so entram
+    # apos verificacao pelo detalhe (campos do card podem vir errados)
+    _verif = "(source NOT IN ('vivareal','zap') OR verified=1)"
     if q.get("max_total"):
         # teto exige total comprovavel: sem condominio/IPTU conhecidos
         # o total e so o aluguel e nao pode ser assumido <= teto
@@ -249,6 +254,8 @@ def query_listings(q):
         where.append("bedrooms>=?"); params.append(q["min_bedrooms"])
     if q.get("min_parking"):
         where.append("parking>=?"); params.append(q["min_parking"])
+    if q.get("max_total") or q.get("min_bedrooms") or q.get("min_parking"):
+        where.append(_verif)
     if q.get("only_new"):
         today = now()[:10]
         where.append("substr(first_seen,1,10)=?"); params.append(today)
@@ -266,6 +273,8 @@ def query_listings(q):
                 where.append("bedrooms>=?"); params.append(s["min_bedrooms"])
             if s.get("min_parking"):
                 where.append("parking>=?"); params.append(s["min_parking"])
+            if s.get("max_total") or s.get("min_bedrooms") or s.get("min_parking"):
+                where.append(_verif)
     limit = min(int(q.get("limit") or 120), 500)
     offset = int(q.get("offset") or 0)
     with conn() as c:
@@ -293,6 +302,8 @@ def query_listings(q):
 
         def region_ok(r):
             bk = bairros_poa.bairro_key(r.get("bairro")) if r.get("bairro") else None
+            if sel_keys and r.get("source") in ("vivareal", "zap") and not r.get("verified"):
+                return False  # bairro nao conferido no detalhe: fora do filtro de regiao
             if sel_keys and (bk is None or bk not in sel_keys):
                 return False
             if bbox:
@@ -375,12 +386,13 @@ def pending_fees(limit=15):
             " OR (parking=1 AND fees_tried<3 AND EXISTS (SELECT 1 FROM listings d"
             "     WHERE d.external_id=listings.external_id AND d.source!=listings.source"
             "     AND d.parking IS NULL))"
-            " OR (source IN ('vivareal','zap') AND parking_checked<3))"
+            " OR (source IN ('vivareal','zap') AND parking_checked<3)"
+            " OR (source IN ('vivareal','zap') AND verified=0))"
             "ORDER BY (parking>=1 AND parking_checked=0) DESC, "
             "(parking IS NULL) ASC, first_seen DESC LIMIT ?", (limit,))]
 
 
-def mark_fees(lid, condo, iptu, total, parking=None):
+def mark_fees(lid, condo, iptu, total, parking=None, detail=None):
     """Grava taxas; VivaReal+ZAP compartilham o mesmo external_id (mesmo imovel)."""
     with conn() as c:
         row = c.execute("SELECT source,external_id,rent,condo,iptu FROM listings WHERE id=?",
@@ -401,11 +413,27 @@ def mark_fees(lid, condo, iptu, total, parking=None):
             if (eff_condo is not None or eff_iptu is not None) and row["rent"] is not None:
                 total_final = float(row["rent"]) + float(eff_condo or 0) + float(eff_iptu or 0)
         for tid in alvos:
-            c.execute(
-                "UPDATE listings SET condo=COALESCE(?,condo), iptu=COALESCE(?,iptu), "
-                "parking=COALESCE(?,parking), parking_checked=parking_checked+1, "
-                "total_cost=COALESCE(?,total_cost), fees_tried=fees_tried+1 WHERE id=?",
-                (condo, iptu, parking, total_final, tid))
+            trow = c.execute("SELECT area,bedrooms,bairro,total_cost FROM listings WHERE id=?",
+                             (tid,)).fetchone()
+            sets = ["condo=COALESCE(?,condo)", "iptu=COALESCE(?,iptu)",
+                    "parking=COALESCE(?,parking)", "parking_checked=parking_checked+1",
+                    "total_cost=COALESCE(?,total_cost)", "fees_tried=fees_tried+1"]
+            vals = [condo, iptu, parking, total_final]
+            if detail:
+                # detalhe e a verdade: substitui os campos conferidos
+                for f in ("area", "bedrooms", "bathrooms", "bairro", "endereco"):
+                    if detail.get(f) is not None:
+                        sets.append(f"{f}=?"); vals.append(detail[f])
+                sets.append("verified=1")
+                # recalcula a chave de dedup com os valores corrigidos
+                key = dedup_key({
+                    "bairro": detail.get("bairro") or trow["bairro"],
+                    "area": detail.get("area") or trow["area"],
+                    "bedrooms": detail.get("bedrooms") or trow["bedrooms"],
+                    "total_cost": total_final if total_final is not None else trow["total_cost"]})
+                sets.append("dedup_key=?"); vals.append(key)
+            vals.append(tid)
+            c.execute(f"UPDATE listings SET {', '.join(sets)} WHERE id=?", vals)
 
 
 def mark_geocoded(lid, lat, lon):

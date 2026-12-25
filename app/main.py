@@ -152,7 +152,7 @@ def geocoder():
 def enrich_one(l):
     """Uma tentativa de enriquecer (detalhe proprio ou do irmao Viva/ZAP).
     Retorna True se conseguiu gravar algo util."""
-    condo, iptu, total, parking = enrich_fees(l["url"], l["source"])
+    condo, iptu, total, parking, detail = enrich_fees(l["url"], l["source"])
     if parking is None and l["source"] in ("vivareal", "zap"):
         # detalhe do outro portal (mesmo imovel/grupo) destrava
         with db.conn() as c:
@@ -161,12 +161,12 @@ def enrich_one(l):
                 "AND source!=? AND url IS NOT NULL LIMIT 1",
                 (l["external_id"], l["source"])).fetchone()
         if sib:
-            condo2, iptu2, total2, parking2 = enrich_fees(sib["url"], sib["source"])
-            if parking2 is not None:
-                condo, iptu, total, parking = condo2, iptu2, total2, parking2
+            c2, i2, t2, p2, d2 = enrich_fees(sib["url"], sib["source"])
+            if p2 is not None:
+                condo, iptu, total, parking, detail = c2, i2, t2, p2, d2
     if condo is None and iptu is None and parking is None:
         return False  # detalhe bloqueado/falhou: nao gasta tentativa
-    db.mark_fees(l["id"], condo, iptu, total, parking)
+    db.mark_fees(l["id"], condo, iptu, total, parking, detail)
     return True
 
 

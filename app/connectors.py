@@ -593,7 +593,7 @@ def enrich_fees(url, source):
     ('Vagas --' = sem vaga). Retorna (condo, iptu, total_previsto, parking)."""
     code, html = fetch(url, proxy=source in ("vivareal", "zap", "imovelweb"))
     if code != 200 or not html:
-        return None, None, None, None
+        return None, None, None, None, {}
     texto = re.sub(r"<script.*?</script>", "", html, flags=re.S)
     texto = re.sub(r"<svg.*?</svg>", " ", texto, flags=re.S)
     texto = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", texto))
@@ -618,7 +618,21 @@ def enrich_fees(url, source):
                    base=seg if seg is not texto else None)
     if parking is None:
         parking = 0  # detalhe OK mas sem vagas listadas = sem vaga
-    return condo, iptu, total, (int(parking) if parking is not None else None)
+    # demais campos conferidos no detalhe (mesma faixa + Localizacao)
+    detail = {}
+    def _n(pat, base):
+        m = re.search(pat, base)
+        return int(m.group(1)) if m else None
+    detail["area"] = _n(r"Metragem\s*([\d.]+)\s*m²", seg) or _n(r"Metragem\s*([\d.]+)\s*m²", texto)
+    if isinstance(detail["area"], float):
+        detail["area"] = int(detail["area"])
+    detail["bedrooms"] = _n(r"Quartos\s*(\d+)", seg)
+    detail["bathrooms"] = _n(r"Banheiros\s*(\d+)", seg)
+    ml = re.search(r"Localização\s*(.+?)\s*-\s*([A-Za-zÀ-ú][^,]{2,40}?),\s*Porto Alegre", texto)
+    if ml:
+        detail["endereco"] = ml.group(1).strip()
+        detail["bairro"] = ml.group(2).strip()
+    return condo, iptu, total, (int(parking) if parking is not None else None), detail
 
 
 def geocode(endereco, bairro, cidade, uf):
