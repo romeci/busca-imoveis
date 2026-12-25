@@ -24,10 +24,10 @@ from fastapi.staticfiles import StaticFiles
 
 try:
     from . import db
-    from .connectors import CONNECTORS, LABELS
+    from .connectors import CONNECTORS, LABELS, geocode
 except ImportError:  # execucao direta (python main.py / testes)
     import db
-    from connectors import CONNECTORS, LABELS
+    from connectors import CONNECTORS, LABELS, geocode
 
 API_TOKEN = os.environ.get("API_TOKEN", "")
 INTERVALO = int(os.environ.get("SCRAPE_INTERVAL_MINUTES", "60"))
@@ -87,17 +87,47 @@ def scheduler():
 
 
 def seed():
-    if db.searches():
+    try:
+        from . import bairros_poa
+    except ImportError:
+        import bairros_poa
+    existentes = db.searches()
+    if existentes:
+        # canoniza os bairros das buscas salvas (ex.: "Centro Historico" -> canonico)
+        for s in existentes:
+            toks = [bairros_poa.canonical(t.strip()) or t.strip()
+                    for t in (s.get("bairros") or "").split(",")]
+            toks = [t for t in dict.fromkeys(toks) if t]
+            novo = ",".join(toks)
+            if novo and novo != (s.get("bairros") or ""):
+                db.save_search({**s, "bairros": novo})
         return
     db.save_search({
         "nome": "Porto Alegre — Centro",
         "cidade": "Porto Alegre", "uf": "RS",
         "bbox": {"min_lat": -30.085, "max_lat": -29.995, "min_lon": -51.275, "max_lon": -51.145},
-        "bairros": "Centro Historico,Cidade Baixa,Bom Fim,Rio Branco,Moinhos de Vento,"
-                   "Farroupilha,Floresta,Sao Geraldo,Navegantes,Menino Deus,"
-                   "Praia de Belas,Santa Cecilia,Santana,Auxiliadora",
+        "bairros": ",".join(bairros_poa.REGIOES["Centro (RGP-1)"]),
         "intervalo_min": INTERVALO,
     })
+
+
+def geocoder():
+    """Geocodifica lotes pendentes via Nominatim (max. 1 req/s, politica do servico)."""
+    while True:
+        try:
+            lote = db.pending_geocode(20)
+            for l in lote:
+                r = geocode(l.get("endereco"), l.get("bairro"),
+                            l.get("cidade") or "Porto Alegre", l.get("uf") or "RS")
+                if r:
+                    db.mark_geocoded(l["id"], r[0], r[1])
+                else:
+                    db.mark_geocoded(l["id"], None, None)
+                time.sleep(1.1)
+            if not lote:
+                time.sleep(60)
+        except Exception:
+            time.sleep(60)
 
 
 @app.on_event("startup")
@@ -107,6 +137,7 @@ def boot():
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=lambda: [run_search(s) for s in db.searches()
                                      if s.get("ativo")], daemon=True).start()
+    threading.Thread(target=geocoder, daemon=True).start()
 
 
 @app.get("/api/health")
@@ -136,14 +167,35 @@ def sources():
     return out
 
 
+@app.get("/api/bairros")
+def bairros():
+    """94 bairros oficiais agrupados por regiao (RGP), com contagem de anuncios."""
+    try:
+        from . import bairros_poa
+    except ImportError:
+        import bairros_poa
+    counts = db.bairro_counts()
+    regioes = []
+    for nome, bl in bairros_poa.REGIOES.items():
+        regioes.append({"nome": nome,
+                        "bairros": [{"nome": b, "ativos": counts.get(b, 0)} for b in bl]})
+    conhecidos = {b for bl in bairros_poa.REGIOES.values() for b in bl}
+    outros = [{"nome": b, "ativos": n} for b, n in sorted(counts.items())
+              if b not in conhecidos]
+    return {"regioes": regioes, "outros": outros, "total_bairros": len(conhecidos)}
+
+
 @app.get("/api/listings")
 def listings(max_total: float | None = None, min_bedrooms: int | None = None,
              min_parking: int | None = None, portal: str | None = None,
              bairro: str | None = None, search_id: int | None = None,
+             regiao: str | None = None, bairros: str | None = None,
+             bbox: str | None = None,
              only_new: bool = False, limit: int = 120, offset: int = 0):
     q = {"max_total": max_total, "min_bedrooms": min_bedrooms,
          "min_parking": min_parking, "portal": portal, "bairro": bairro,
-         "search_id": search_id, "only_new": only_new, "limit": limit, "offset": offset}
+         "search_id": search_id, "regiao": regiao, "bairros": bairros, "bbox": bbox,
+         "only_new": only_new, "limit": limit, "offset": offset}
     items = db.query_listings(q)
     return {"count": len(items), "items": items}
 

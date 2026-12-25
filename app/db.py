@@ -38,7 +38,7 @@ def init():
           lat REAL, lon REAL, tipo TEXT, furnished INTEGER DEFAULT 0,
           dedup_key TEXT,
           first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
-          active INTEGER DEFAULT 1, seen_count INTEGER DEFAULT 1,
+          active INTEGER DEFAULT 1, seen_count INTEGER DEFAULT 1, geo_tried INTEGER DEFAULT 0,
           UNIQUE(source, external_id)
         );
         CREATE INDEX IF NOT EXISTS ix_listings_total ON listings(total_cost);
@@ -53,11 +53,15 @@ def init():
           last_run_at TEXT, created_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS scrape_runs (
+          -- (geo_tried adicionado por migracao abaixo)
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           search_id INTEGER, source TEXT, status TEXT, found INTEGER DEFAULT 0,
           new_count INTEGER DEFAULT 0, message TEXT, ran_at TEXT NOT NULL
         );
         """)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(listings)")}
+        if "geo_tried" not in cols:  # banco criado antes da geocodificacao
+            c.execute("ALTER TABLE listings ADD COLUMN geo_tried INTEGER DEFAULT 0")
 
 
 def dedup_key(l):
@@ -136,7 +140,7 @@ def save_search(data):
         if data.get("id"):
             c.execute("""UPDATE searches SET nome=?,cidade=?,uf=?,bbox=?,bairros=?,
                 max_total=?,min_bedrooms=?,min_parking=?,portals=?,intervalo_min=?,ativo=1
-                WHERE id=?""", vals[:-1] + (data["id"],))
+                WHERE id=?""", vals[:10] + (data["id"],))  # ativo=1 e literal no SQL
             return data["id"]
         cur = c.execute("""INSERT INTO searches (nome,cidade,uf,bbox,bairros,max_total,
             min_bedrooms,min_parking,portals,intervalo_min,ativo,created_at)
@@ -149,18 +153,44 @@ def delete_search(sid):
         c.execute("DELETE FROM searches WHERE id=?", (sid,))
 
 
-def in_region(l, bbox, bairros_norm):
-    if bbox and l.get("lat") is not None and l.get("lon") is not None:
-        if bbox["min_lat"] <= l["lat"] <= bbox["max_lat"] and \
-           bbox["min_lon"] <= l["lon"] <= bbox["max_lon"]:
-            return True
-    if bairros_norm and norm(l.get("bairro")) in bairros_norm:
-        return True
-    if bbox and l.get("lat") is not None:
-        return False
-    if bairros_norm and l.get("bairro"):
-        return False
-    return True  # sem coordenadas nem bairro compativel: nao exclui
+try:
+    from . import bairros_poa
+except ImportError:
+    import bairros_poa
+
+
+def parse_bbox(v):
+    if not v:
+        return None
+    if isinstance(v, dict):
+        return v
+    try:
+        a, b, c, d = (float(x) for x in str(v).split(","))
+        return {"min_lat": a, "max_lat": b, "min_lon": c, "max_lon": d}
+    except Exception:
+        return None
+
+
+def bbox_bairro_keys(bbox):
+    """Bairros (canonicos) com anuncios geocodificados dentro do retangulo."""
+    if not bbox:
+        return set()
+    with conn() as c:
+        rows = c.execute(
+            "SELECT DISTINCT bairro FROM listings WHERE active=1 AND bairro IS NOT NULL "
+            "AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+            (bbox["min_lat"], bbox["max_lat"], bbox["min_lon"], bbox["max_lon"])).fetchall()
+    return {bairros_poa.bairro_key(r[0]) for r in rows}
+
+
+def bairro_counts():
+    """Anuncios ativos por bairro canonico (para o seletor da UI)."""
+    counts = {}
+    with conn() as c:
+        for (b,) in c.execute("SELECT bairro FROM listings WHERE active=1 AND bairro IS NOT NULL"):
+            can = bairros_poa.canonical(b) or b
+            counts[can] = counts.get(can, 0) + 1
+    return counts
 
 
 def query_listings(q):
@@ -194,17 +224,37 @@ def query_listings(q):
             f"SELECT * FROM listings WHERE {' AND '.join(where)} "
             f"ORDER BY (first_seen LIKE '{now()[:10]}%') DESC, total_cost IS NULL, total_cost ASC "
             f"LIMIT 5000", params)]
-    # filtro de regiao (bbox/bairros) em Python: bbox da busca ou explicito
-    bbox, bairros_norm = q.get("bbox"), set()
+    # filtro de regiao: bairros/regiao canonicos (estrito) + bbox do mapa
+    bbox = parse_bbox(q.get("bbox"))
+    sel_keys = set()
+    if q.get("bairros"):
+        bl = q["bairros"] if isinstance(q["bairros"], (list, tuple)) else str(q["bairros"]).split(",")
+        sel_keys |= {bairros_poa.bairro_key(b) for b in bl if str(b).strip()}
+    if q.get("regiao"):
+        sel_keys |= {bairros_poa.bairro_key(b) for b in bairros_poa.bairros_da_regiao(q["regiao"])}
     if q.get("search_id"):
         s = get_search(q["search_id"])
         if s:
             bbox = bbox or s.get("bbox")
-            bairros_norm = {norm(b) for b in (s.get("bairros") or "").split(",") if b.strip()}
-    elif q.get("bairros"):
-        bairros_norm = {norm(b) for b in q["bairros"]}
-    if bbox or bairros_norm:
-        rows = [r for r in rows if in_region(r, bbox, bairros_norm)]
+            if not sel_keys and s.get("bairros"):
+                sel_keys = {bairros_poa.bairro_key(b) for b in s["bairros"].split(",") if b.strip()}
+    if sel_keys or bbox:
+        bx_keys = bbox_bairro_keys(bbox)
+
+        def region_ok(r):
+            bk = bairros_poa.bairro_key(r.get("bairro")) if r.get("bairro") else None
+            if sel_keys and (bk is None or bk not in sel_keys):
+                return False
+            if bbox:
+                if r.get("lat") is not None and r.get("lon") is not None:
+                    if not (bbox["min_lat"] <= r["lat"] <= bbox["max_lat"]
+                            and bbox["min_lon"] <= r["lon"] <= bbox["max_lon"]):
+                        return False
+                elif bk is None or bk not in bx_keys:
+                    return False
+            return True
+
+        rows = [r for r in rows if region_ok(r)]
     # agrupa duplicados entre portais (mesma chave): mantem 1 card com N portais
     groups, order = {}, []
     for r in rows:
@@ -225,6 +275,20 @@ def query_listings(q):
         g["is_new"] = (g.get("first_seen") or "")[:10] == now()[:10]
         out.append(g)
     return out[offset:offset + limit]
+
+
+def pending_geocode(limit=25):
+    with conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT id,endereco,bairro,cidade,uf FROM listings "
+            "WHERE active=1 AND lat IS NULL AND geo_tried=0 "
+            "AND (endereco IS NOT NULL OR bairro IS NOT NULL) ORDER BY id LIMIT ?",
+            (limit,))]
+
+
+def mark_geocoded(lid, lat, lon):
+    with conn() as c:
+        c.execute("UPDATE listings SET lat=?,lon=?,geo_tried=1 WHERE id=?", (lat, lon, lid))
 
 
 def stats():

@@ -46,6 +46,13 @@
   .badge.new{background:var(--warn);color:#451a03}
   .card a{margin-top:auto;color:var(--acc2);text-decoration:none;font-weight:600;font-size:14px}
   .card a:hover{text-decoration:underline}
+  .pin-price{background:#16a34a;color:#fff;border:2px solid #052e16;border-radius:99px;
+    padding:2px 9px;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+  .pop{width:230px;color:#111}
+  .pop img{width:100%;height:110px;object-fit:cover;border-radius:8px;background:#e2e8f0}
+  .pop .p{font-size:18px;font-weight:800}
+  .pop .m{font-size:12.5px;color:#475569}
+  .pop a{display:inline-block;margin-top:6px;font-weight:700;color:#0369a1;text-decoration:none}
   .empty,.loading{padding:40px;text-align:center;color:var(--mut)}
   @media(max-width:900px){main{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line)}}
 </style>
@@ -71,7 +78,13 @@
       <div><label>Quartos (min.)</label><input type="number" id="f-bed" min="0" placeholder="Qualquer"></div>
       <div><label>Vagas (min.)</label><input type="number" id="f-park" min="0" placeholder="Qualquer"></div>
     </div>
-    <div><label>Bairro (texto)</label><input type="text" id="f-bairro" placeholder="Ex.: Cidade Baixa"></div>
+    <div><h2>Regiao / bairros de Porto Alegre</h2>
+      <select id="f-regiao"><option value="">Todas as regioes</option></select>
+      <div id="bairros-picker" style="margin-top:8px;max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px">
+        <span style="font-size:13px;color:var(--mut)">carregando bairros…</span>
+      </div>
+      <button class="ghost" id="btn-clear-region" style="margin-top:8px;padding:7px 10px;font-size:13px">Limpar regiao/bairros</button>
+    </div>
     <div><h2>Portais</h2><div class="portals" id="f-portals"></div></div>
     <label style="display:flex;gap:8px;align-items:center;color:var(--txt)">
       <input type="checkbox" id="f-new"> Somente novos de hoje</label>
@@ -85,7 +98,7 @@
   <section>
     <div id="mapwrap">
       <div id="map"></div>
-      <div class="maphint">Zoom do mapa: pinca (touchpad/tela) ou botoes +/− apenas. Regiao: <span id="bbox-label">nenhuma (cidade inteira)</span>
+      <div class="maphint">Pinos com preco = anuncios localizados — clique para pre-visualizar e abrir no portal. Zoom: pinca ou botoes +/−. Regiao: <span id="bbox-label">nenhuma (cidade inteira)</span>
         <button class="ghost" id="btn-draw" style="padding:4px 10px;font-size:12px">Desenhar regiao</button>
         <button class="ghost" id="btn-clearbbox" style="padding:4px 10px;font-size:12px">Limpar</button>
       </div>
@@ -101,6 +114,7 @@ const PORTALS={quintoandar:'QuintoAndar',vivareal:'VivaReal',zap:'ZAP',imovelweb
 let bbox=null, rect=null, drawing=false, startPt=null;
 // mapa
 const map=L.map('map',{scrollWheelZoom:false,doubleClickZoom:false,zoomControl:true}).setView([-30.0346,-51.2177],12);
+const markers=L.layerGroup().addTo(map); const markerById={}; let currentItems=[];
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
 map.on('mousedown',e=>{if(drawing){startPt=e.latlng;map.dragging.disable();}});
 map.on('mouseup',e=>{
@@ -131,6 +145,55 @@ async function loadSources(){
   $('st-total').textContent=st.total;$('st-new').textContent=st.novos_hoje;
   $('st-updated').textContent=st.ultimos_scrapes[0]?('atualizado '+new Date(st.ultimos_scrapes[0].ran_at).toLocaleString('pt-BR')):'';
 }
+// regioes e bairros (94 oficiais, agrupados por RGP)
+let totalBairros=0;
+async function loadBairros(){
+  const r=await (await fetch('/api/bairros')).json();
+  totalBairros=r.total_bairros;
+  const sel=$('f-regiao');
+  sel.innerHTML='<option value="">Todas as regioes</option>'+r.regioes.map(g=>`<option>${g.nome}</option>`).join('');
+  const groups=r.regioes.map(g=>`
+    <details style="margin-bottom:4px">
+      <summary style="cursor:pointer;font-size:13.5px;font-weight:600">
+        <input type="checkbox" class="rg-check" data-regiao="${g.nome}"> ${g.nome}
+      </summary>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;padding:4px 0 6px 14px">
+      ${g.bairros.map(b=>`<label style="display:flex;gap:5px;align-items:center;font-size:12.5px;color:var(--txt);margin:0">
+        <input type="checkbox" class="bk-check" value="${b.nome}" data-regiao="${g.nome}"> ${b.nome}${b.ativos?` <span style="color:var(--mut)">(${b.ativos})</span>`:''}
+      </label>`).join('')}
+      </div>
+    </details>`).join('')+(r.outros&&r.outros.length?`
+    <details><summary style="cursor:pointer;font-size:13.5px;font-weight:600">Outros (nomes dos portais)</summary>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;padding:4px 0 6px 14px">
+      ${r.outros.map(b=>`<label style="display:flex;gap:5px;align-items:center;font-size:12.5px;color:var(--txt);margin:0">
+        <input type="checkbox" class="bk-check" value="${b.nome}"> ${b.nome} <span style="color:var(--mut)">(${b.ativos})</span></label>`).join('')}
+      </div></details>`:'');
+  $('bairros-picker').innerHTML=groups;
+}
+function checkedBairros(){return [...document.querySelectorAll('.bk-check:checked')].map(i=>i.value);}
+function setCheckedBairros(nomes){
+  const set=new Set(nomes||[]);
+  document.querySelectorAll('.bk-check').forEach(c=>c.checked=set.has(c.value));
+  document.querySelectorAll('.rg-check').forEach(rc=>{
+    const group=[...document.querySelectorAll(`.bk-check[data-regiao="${rc.dataset.regiao}"]`)];
+    rc.checked=group.length>0&&group.every(c=>c.checked);});
+  // reflete a regiao no select quando um grupo inteiro esta marcado
+  const sel=$('f-regiao');
+  sel.value=[...document.querySelectorAll('.rg-check')].find(rc=>rc.checked)?.dataset.regiao||'';
+}
+$('f-regiao').addEventListener('change',e=>{
+  const reg=e.target.value;
+  document.querySelectorAll('.bk-check').forEach(c=>c.checked=(c.dataset.regiao===reg));
+  document.querySelectorAll('.rg-check').forEach(rc=>rc.checked=(rc.dataset.regiao===reg));
+  load();});
+$('bairros-picker').addEventListener('change',e=>{
+  if(e.target.classList.contains('rg-check')){
+    const reg=e.target.dataset.regiao;
+    document.querySelectorAll(`.bk-check[data-regiao="${reg}"]`).forEach(c=>c.checked=e.target.checked);
+  }
+  setCheckedBairros(checkedBairros());
+  clearTimeout(deb);deb=setTimeout(load,300);});
+$('btn-clear-region').onclick=()=>{$('f-regiao').value='';setCheckedBairros([]);load();};
 // buscas salvas
 async function loadSearches(){
   const r=await (await fetch('/api/searches')).json();
@@ -142,6 +205,7 @@ $('f-search').onchange=async()=>{
   const s=(window._searches||[]).find(x=>String(x.id)===$('f-search').value);
   if(s){$('f-max').value=s.max_total||'';$('f-bed').value=s.min_bedrooms||'';
         $('f-park').value=s.min_parking||'';
+        setCheckedBairros((s.bairros||'').split(',').map(x=>x.trim()).filter(Boolean));
     if(s.bbox){bbox=s.bbox;if(rect)map.removeLayer(rect);
       rect=L.rectangle([[s.bbox.min_lat,s.bbox.min_lon],[s.bbox.max_lat,s.bbox.max_lon]],{color:'#38bdf8'}).addTo(map);
       map.fitBounds(rect.getBounds());
@@ -161,20 +225,47 @@ function card(l){
     <div class=price>${brl(l.total_cost)} <small>/mes${l.total_cost==null?' (sem preco total)':''}</small></div>
     ${brk}<div class=meta>${meta}</div>
     <div style="font-size:13px;color:var(--mut)">${l.endereco||l.title||''}</div>
+    ${l.lat!=null?`<button class="ghost" style="align-self:flex-start;padding:6px 12px;font-size:13px" onclick="flyTo(${l.id})">Ver no mapa</button>`:''}
     <a href="${l.url||'#'}" target="_blank" rel="noopener">Ver no portal →</a></div></article>`;
 }
+function popupHtml(l){
+  const foto=l.photo?`<img referrerpolicy="no-referrer" src="${l.photo}" alt="" onerror="this.remove()">`:'';
+  const meta=[l.bedrooms!=null?l.bedrooms+' quartos':null,l.bathrooms!=null?l.bathrooms+' banh.':null,
+              l.parking!=null?l.parking+' vagas':null,l.area?l.area+' m²':null].filter(Boolean).join(' · ');
+  return `<div class=pop>${foto}
+    <div class=p>${brl(l.total_cost)} <small>/mes</small></div>
+    <div class=m>${meta}</div>
+    <div class=m><b>${l.bairro||''}</b>${l.endereco?' — '+l.endereco:''}</div>
+    <div class=m>${(l.portais||[l.source]).map(p=>PORTALS[p]||p).join(' + ')}</div>
+    <a href="${l.url||'#'}" target="_blank" rel="noopener">Abrir no portal →</a></div>`;
+}
+function plotMarkers(items){
+  markers.clearLayers(); for(const k in markerById)delete markerById[k];
+  items.filter(l=>l.lat!=null&&l.lon!=null).forEach(l=>{
+    const icon=L.divIcon({className:'',html:`<div class=pin-price>${brl(l.total_cost)}</div>`,iconSize:null});
+    const m=L.marker([l.lat,l.lon],{icon}).bindPopup(popupHtml(l),{maxWidth:250});
+    markerById[l.id]=m; m.addTo(markers);});
+  $('bbox-label').dataset.coords=items.filter(l=>l.lat!=null).length;
+}
+window.flyTo=id=>{
+  const l=currentItems.find(x=>x.id===id); if(!l||l.lat==null)return;
+  map.flyTo([l.lat,l.lon],15,{duration:.8});
+  setTimeout(()=>markerById[id]&&markerById[id].openPopup(),850);};
 async function load(){
   const qs=new URLSearchParams();
   const sid=$('f-search').value; if(sid)qs.set('search_id',sid);
   if($('f-max').value)qs.set('max_total',$('f-max').value);
   if($('f-bed').value&&+$('f-bed').value>0)qs.set('min_bedrooms',$('f-bed').value);
   if($('f-park').value&&+$('f-park').value>0)qs.set('min_parking',$('f-park').value);
-  if($('f-bairro').value)qs.set('bairro',$('f-bairro').value);
+  const selB=checkedBairros();
+  if(selB.length&&selB.length<totalBairros)qs.set('bairros',selB.join(','));
+  if(bbox)qs.set('bbox',`${bbox.min_lat},${bbox.max_lat},${bbox.min_lon},${bbox.max_lon}`);
   if($('f-new').checked)qs.set('only_new','true');
   const grid=$('grid');grid.className='loading';grid.textContent='Buscando…';
   try{
     const r=await (await fetch('/api/listings?'+qs)).json();
     grid.className='';
+    currentItems=r.items; plotMarkers(r.items);
     grid.innerHTML=r.items.length?r.items.map(card).join(''):'<div class=empty>Nenhum anuncio com esses filtros. Clique em “Buscar agora nos portais”.</div>';
   }catch(e){grid.className='empty';grid.textContent='Erro ao carregar: '+e;}
   loadSources();
@@ -189,10 +280,13 @@ $('btn-save').onclick=async()=>{
   const nome=prompt('Nome da busca (ex.: Centro ate 3500, 2 quartos):');if(!nome)return;
   const portals=[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value).join(',');
   const r=await (await fetch('/api/searches',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({nome,bbox,max_total:+$('f-max').value||null,
+    body:JSON.stringify({nome,bbox,bairros:checkedBairros().join(','),max_total:+$('f-max').value||null,
       min_bedrooms:+$('f-bed').value||null,min_parking:+$('f-park').value||null,portals})})).json();
   await loadSearches();$('f-search').value=r.id;load();};
-loadSearches().then(load);
+Promise.all([loadSearches(),loadBairros()]).then(()=>{
+  const sel=$('f-search');
+  if(sel.options.length>1){sel.selectedIndex=1;sel.onchange();}
+  else load();});
 </script>
 </body>
 </html>

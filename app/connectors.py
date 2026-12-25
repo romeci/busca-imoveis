@@ -290,6 +290,23 @@ def chavesnamao(search):
     return out, "ok", f"{len(out)} anuncios"
 
 
+def geocode(endereco, bairro, cidade, uf):
+    """Nominatim (1 req/s no chamador): endereco -> (lat, lon) ou None."""
+    import urllib.parse
+    partes = [p for p in [endereco, bairro, cidade, uf, "Brasil"] if p]
+    url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
+        {"q": ", ".join(partes), "format": "json", "limit": 1, "accept-language": "pt-BR"})
+    req = urllib.request.Request(url, headers={"User-Agent": "busca-imoveis/1.0 (uso pessoal)"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode("utf-8", "ignore"))
+    except Exception:
+        return None
+    if data:
+        return float(data[0]["lat"]), float(data[0]["lon"])
+    return None
+
+
 CONNECTORS = {
     "quintoandar": quintoandar,
     "vivareal": vivareal,
