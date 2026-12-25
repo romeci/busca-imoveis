@@ -40,6 +40,14 @@ def num(v):
         return None
 
 
+def geo_num(v):
+    """Coordenada decimal (schema.org): '‐30.0111152' NAO e milhar brasileiro."""
+    try:
+        return float(str(v).replace(",", "."))
+    except Exception:
+        return None
+
+
 def total_de(rent, condo, iptu, condo_iptu, totalcost):
     if totalcost is not None:
         return float(totalcost)
@@ -190,8 +198,8 @@ def _ldjson_listings(html, source):
                     "bairro": bairro,
                     "endereco": addr.get("streetAddress"),
                     "cidade": addr.get("addressLocality"),
-                    "lat": num(geo.get("latitude")) if isinstance(geo, dict) else None,
-                    "lon": num(geo.get("longitude")) if isinstance(geo, dict) else None,
+                    "lat": geo_num(geo.get("latitude")) if isinstance(geo, dict) else None,
+                    "lon": geo_num(geo.get("longitude")) if isinstance(geo, dict) else None,
                     "tipo": t, "furnished": False,
                 })
     return out
