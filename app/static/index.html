@@ -211,7 +211,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v35</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v36</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -259,7 +259,8 @@ const apiFetch=(u,o={})=>fetch(u,{cache:'no-store',...o});
 let DEEP_FAV_ID=new URLSearchParams(location.search).get('fav');
 if(DEEP_FAV_ID)history.replaceState({},'',location.pathname);
 const PORTALS={quintoandar:'QuintoAndar',vivareal:'VivaReal',zap:'ZAP',imovelweb:'ImovelWeb',
-               auxiliadora:'Auxiliadora Predial',chavesnamao:'Chaves na Mao',guarida:'Guarida'};
+               auxiliadora:'Auxiliadora Predial',chavesnamao:'Chaves na Mao',guarida:'Guarida',
+               wimoveis:'Wimoveis',creditoreal:'Crédito Real',rentola:'Rentola'};
 let bbox=null, rect=null, drawing=false, startPt=null;
 // mapa (criado so na 1a abertura da aba Mapa no celular: tamanho correto)
 let map=null, markers=null; const markerById={}; let currentItems=[]; let preview=null;

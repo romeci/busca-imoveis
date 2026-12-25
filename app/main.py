@@ -100,8 +100,9 @@ def seed():
             toks = [t for t in dict.fromkeys(toks) if t]
             novo = ",".join(toks)
             portais = [p.strip() for p in (s.get("portals") or "").split(",") if p.strip()]
-            if "guarida" not in portais:
-                portais.append("guarida")
+            for _novo in ("guarida", "wimoveis", "creditoreal", "rentola"):
+                if _novo not in portais:
+                    portais.append(_novo)
             upd = {**s, "bairros": novo, "portals": ",".join(portais)}
             # filtro padrao inicial pedido: ate 2500 total, 1+ quartos, 1+ vaga
             if (s.get("nome") or "").startswith("Porto Alegre") and s.get("max_total") is None:

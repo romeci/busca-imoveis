@@ -80,9 +80,17 @@ def init():
 
 
 def dedup_key(l):
+    # v2: mesmo endereco+area+quartos deduplica mesmo com total divergente
+    # entre portais (ex.: taxa de servico da Guarida); v1 como fallback
+    import re as _re
+    end = _re.sub(r",?\s*\d+$", "", norm(l.get("endereco"))).strip()
+    area = str(int(l["area"])) if l.get("area") else ""
+    bed = str(l.get("bedrooms") or "")
+    if end and area and bed:
+        return f"addr|{end}|{area}|{bed}"
     return "|".join([
-        norm(l.get("bairro")), str(int(l["area"])) if l.get("area") else "",
-        str(l.get("bedrooms") or ""), str(int(l["total_cost"])) if l.get("total_cost") else "",
+        norm(l.get("bairro")), area,
+        bed, str(int(l["total_cost"])) if l.get("total_cost") else "",
     ])
 
 
@@ -315,7 +323,8 @@ def query_listings(q):
     groups, order = {}, []
     for r in rows:
         k = r.get("dedup_key") or f"id{r['id']}"
-        if r.get("area") and r.get("bedrooms") and r.get("total_cost") and r.get("bairro"):
+        if (r.get("area") and r.get("bedrooms") and r.get("total_cost") and r.get("bairro")) \
+                or (r.get("area") and r.get("bedrooms") and r.get("endereco")):
             if k not in groups:
                 groups[k] = dict(r); groups[k]["portais"] = [r["source"]]
                 groups[k]["ids"] = [r["id"]]; order.append(k)
@@ -452,15 +461,17 @@ def toggle_favorite(lid, target=None):
     """Favorita/desfavorita (ou forca o estado `target`) o anuncio e
     seus duplicados entre portais. Retorna (favorited, ids)."""
     with conn() as c:
-        row = c.execute("SELECT dedup_key,area,bedrooms,total_cost,bairro FROM listings WHERE id=?",
+        row = c.execute("SELECT dedup_key,area,bedrooms,total_cost,bairro,endereco FROM listings WHERE id=?",
                         (lid,)).fetchone()
         if not row:
             return None
         ids = [lid]
         # so expande para duplicados com chave completa (evita favoritar
         # um monte de anuncios com chave degenerada "bairro|||")
-        if row["dedup_key"] and row["area"] is not None and row["bedrooms"] is not None \
-                and row["total_cost"] is not None and row["bairro"]:
+        _completa = (row["area"] is not None and row["bedrooms"] is not None
+                     and ((row["total_cost"] is not None and row["bairro"])
+                          or row["endereco"]))
+        if row["dedup_key"] and _completa:
             ids = [r[0] for r in c.execute(
                 "SELECT id FROM listings WHERE dedup_key=?", (row["dedup_key"],))]
         atual = c.execute(
