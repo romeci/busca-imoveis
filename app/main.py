@@ -135,11 +135,11 @@ def fees_enricher():
     com pausa entre requests). Roda sempre: anuncios novos entram na fila."""
     while True:
         try:
-            lote = db.pending_fees(15)
+            lote = db.pending_fees(25)
             for l in lote:
                 condo, iptu, total = enrich_fees(l["url"], l["source"])
                 db.mark_fees(l["id"], condo, iptu, total)
-                time.sleep(1.5)
+                time.sleep(1.0)
             if not lote:
                 time.sleep(60)
         except Exception:

@@ -339,10 +339,10 @@ def pending_fees(limit=15):
             "SELECT id,source,external_id,url,rent FROM listings "
             "WHERE active=1 AND url IS NOT NULL "
             "AND source IN ('vivareal','zap','auxiliadora','chavesnamao') AND ("
-            " (condo IS NULL AND condo_iptu IS NULL AND iptu IS NULL AND fees_tried=0)"
+            " (condo IS NULL AND condo_iptu IS NULL AND iptu IS NULL AND fees_tried<3)"
             " OR (rent IS NOT NULL AND (condo IS NOT NULL OR iptu IS NOT NULL)"
             "     AND total_cost = rent))"
-            "ORDER BY last_seen DESC LIMIT ?", (limit,))]
+            "ORDER BY first_seen DESC LIMIT ?", (limit,))]
 
 
 def mark_fees(lid, condo, iptu, total):
@@ -368,7 +368,7 @@ def mark_fees(lid, condo, iptu, total):
         for tid in alvos:
             c.execute(
                 "UPDATE listings SET condo=COALESCE(?,condo), iptu=COALESCE(?,iptu), "
-                "total_cost=COALESCE(?,total_cost), fees_tried=1 WHERE id=?",
+                "total_cost=COALESCE(?,total_cost), fees_tried=fees_tried+1 WHERE id=?",
                 (condo, iptu, total_final, tid))
 
 
