@@ -66,21 +66,32 @@ def quintoandar(search):
         qs.append(f"bedrooms={int(search['min_bedrooms'])}")
     if qs:
         url += "?" + "&".join(qs)
-    code, html = fetch(url)
-    if code == 403:
-        return [], "blocked", "QuintoAndar bloqueou o acesso automatizado (403)"
-    if code != 200 or not html:
-        return [], "error", f"HTTP {code}"
-    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
-    if not m:
-        return [], "error", "__NEXT_DATA__ nao encontrado"
-    try:
-        d = json.loads(m.group(1))
-        houses = d["props"]["pageProps"]["initialState"]["houses"]
-    except Exception as e:
-        return [], "error", f"parse: {e}"
+    houses_all = {}
+    for pag in range(1, 4):  # ate 3 paginas (~24/pagina)
+        u = url + (("&" if "?" in url else "?") + f"page={pag}") if pag > 1 else url
+        code, html = fetch(u)
+        if code == 403:
+            if pag == 1:
+                return [], "blocked", "QuintoAndar bloqueou o acesso automatizado (403)"
+            break
+        if code != 200 or not html:
+            if pag == 1:
+                return [], "error", f"HTTP {code}"
+            break
+        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+        if not m:
+            if pag == 1:
+                return [], "error", "__NEXT_DATA__ nao encontrado"
+            break
+        try:
+            d = json.loads(m.group(1))
+            houses_all.update(d["props"]["pageProps"]["initialState"]["houses"])
+        except Exception as e:
+            if pag == 1:
+                return [], "error", f"parse: {e}"
+            break
     out = []
-    for hid, h in houses.items():
+    for hid, h in houses_all.items():
         if not isinstance(h, dict):
             continue
         photos = h.get("photos") or []
@@ -186,19 +197,53 @@ def _ldjson_listings(html, source):
     return out
 
 
-def jsonld_connector(source, url):
-    code, html = fetch(url)
-    if code == 403:
-        return [], "blocked", "Portal bloqueou o acesso automatizado (403/Cloudflare)"
-    if code != 200 or not html:
-        return [], "error", f"HTTP {code}"
-    raw = _ldjson_listings(html, source)
-    ded, seen = [], set()
-    for o in raw:
-        if o["external_id"] in seen:
+def _parking_from_dom(html, listings):
+    """Vagas nem sempre vem no JSON-LD; busca 'N vagas' no card (DOM) do anuncio."""
+    body = re.sub(r"<script.*?</script>", "", html, flags=re.S)
+    body = re.sub(r"<!--[^>]*-->", "", body)
+    for l in listings:
+        if l.get("parking") is not None:
             continue
-        seen.add(o["external_id"]); ded.append(o)
-    return ded, "ok", f"{len(ded)} anuncios"
+        m = re.search(rf'id-{re.escape(str(l["external_id"]))}[\"/]', body)
+        if not m:
+            # ultimo recurso: slug do anuncio diz "com garagem"
+            if l.get("url") and "com-garagem" in l["url"]:
+                l["parking"] = 1
+            continue
+        fim = m.start() + 15000
+        for nm in re.finditer(r'id-(\d{7,})[\"/]', body[m.start() + 10:]):
+            if nm.group(1) != str(l["external_id"]):
+                fim = m.start() + 10 + nm.start()
+                break
+        win = body[m.start():min(fim, m.start() + 15000)]
+        mv = re.search(r"(\d+)\s*vagas?\b", win.lower())
+        if mv:
+            l["parking"] = int(mv.group(1))
+        elif l.get("url") and "com-garagem" in l["url"]:
+            l["parking"] = 1
+    return listings
+
+
+def jsonld_connector(source, url, paginas=1, param_pagina="pagina"):
+    """Busca 1..paginas do portal, mescla e deduplica; anexa vagas do DOM."""
+    ded, seen, status, msg = [], set(), "ok", ""
+    for pag in range(1, paginas + 1):
+        u = url + (("&" if "?" in url else "?") + f"{param_pagina}={pag}") if pag > 1 else url
+        code, html = fetch(u)
+        if code == 403:
+            if pag == 1:
+                return [], "blocked", "Portal bloqueou o acesso automatizado (403/Cloudflare)"
+            break
+        if code != 200 or not html:
+            if pag == 1:
+                return [], "error", f"HTTP {code}"
+            break
+        for o in _parking_from_dom(html, _ldjson_listings(html, source)):
+            if o["external_id"] in seen:
+                continue
+            seen.add(o["external_id"]); ded.append(o)
+        msg = f"{len(ded)} anuncios"
+    return ded, status, msg or f"{len(ded)} anuncios"
 
 
 UF_NOME = {"rs": "rio-grande-do-sul", "sc": "santa-catarina", "pr": "parana",
@@ -219,7 +264,7 @@ def vivareal(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("vivareal", url)
+    return jsonld_connector("vivareal", url, paginas=3)
 
 
 def zap(search):
@@ -234,7 +279,7 @@ def zap(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("zap", url)
+    return jsonld_connector("zap", url, paginas=3)
 
 
 def imovelweb(search):
@@ -272,6 +317,8 @@ def chavesnamao(search):
         rent = prices[0] if prices else None
         q = re.search(r"-(\d+)-quartos?", href)
         area = re.search(r"-(\d+)m2", href)
+        mv = re.search(r"(\d+)\s*vagas?\b", win.lower())
+        parking = int(mv.group(1)) if mv else None
         bslug = re.search(rf"-{uf}-{cidade}-(.+?)(?:-\d+m2|-RA|/)", href)
         bairro = bslug.group(1).replace("-", " ").title() if bslug else None
         img = re.search(r'<img[^>]+src="([^"]+)"', win)
@@ -283,7 +330,7 @@ def chavesnamao(search):
             "rent": rent, "condo": None, "iptu": None, "condo_iptu": None,
             "total_cost": rent,
             "bedrooms": int(q.group(1)) if q else None, "bathrooms": None,
-            "parking": None, "area": int(area.group(1)) if area else None,
+            "parking": parking, "area": int(area.group(1)) if area else None,
             "bairro": bairro, "endereco": None, "cidade": search.get("cidade"),
             "lat": None, "lon": None, "tipo": None, "furnished": False,
         })

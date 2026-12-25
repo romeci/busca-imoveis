@@ -90,6 +90,8 @@
       <input type="checkbox" id="f-new"> Somente novos de hoje</label>
     <button id="btn-run">Buscar agora nos portais</button>
     <button class="ghost" id="btn-save">Salvar filtros + regiao do mapa como busca</button>
+    <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
+    <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
@@ -251,6 +253,40 @@ window.flyTo=id=>{
   const l=currentItems.find(x=>x.id===id); if(!l||l.lat==null)return;
   map.flyTo([l.lat,l.lon],15,{duration:.8});
   setTimeout(()=>markerById[id]&&markerById[id].openPopup(),850);};
+// persistencia dos filtros no navegador (ate limpar)
+const LSKEY='busca-imoveis-filtros-v1';
+function persist(){
+  const st={search_id:$('f-search').value||'',max:$('f-max').value,bed:$('f-bed').value,
+    park:$('f-park').value,bairros:checkedBairros(),regiao:$('f-regiao').value,bbox:bbox||null,
+    portals:[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value),
+    only_new:$('f-new').checked};
+  try{localStorage.setItem(LSKEY,JSON.stringify(st));}catch(e){}
+}
+function drawRect(color){
+  if(rect){map.removeLayer(rect);rect=null;}
+  if(!bbox)return;
+  rect=L.rectangle([[bbox.min_lat,bbox.min_lon],[bbox.max_lat,bbox.max_lon]],{color:color||'#22c55e'}).addTo(map);
+  $('bbox-label').textContent=bbox.min_lat.toFixed(3)+'..'+bbox.max_lat.toFixed(3)+' / '+bbox.min_lon.toFixed(3)+'..'+bbox.max_lon.toFixed(3);
+}
+function restore(){
+  let st=null; try{st=JSON.parse(localStorage.getItem(LSKEY));}catch(e){}
+  if(!st)return false;
+  $('f-max').value=st.max||'';$('f-bed').value=st.bed||'';$('f-park').value=st.park||'';
+  document.querySelectorAll('#f-portals input').forEach(i=>i.checked=(st.portals||[]).includes(i.value));
+  $('f-new').checked=!!st.only_new;
+  setCheckedBairros(st.bairros||[]);
+  if(st.regiao)$('f-regiao').value=st.regiao;
+  bbox=st.bbox||null; drawRect('#22c55e');
+  if(st.search_id&&[...$('f-search').options].some(o=>o.value===st.search_id))$('f-search').value=st.search_id;
+  return true;
+}
+$('btn-clear-all').onclick=()=>{
+  try{localStorage.removeItem(LSKEY);}catch(e){}
+  $('f-search').value='';$('f-max').value='';$('f-bed').value='';$('f-park').value='';
+  document.querySelectorAll('#f-portals input').forEach(i=>i.checked=true);
+  $('f-new').checked=false;$('f-regiao').value='';setCheckedBairros([]);
+  bbox=null;drawRect();$('bbox-label').textContent='nenhuma (cidade inteira)';
+  load();};
 async function load(){
   const qs=new URLSearchParams();
   const sid=$('f-search').value; if(sid)qs.set('search_id',sid);
@@ -260,13 +296,23 @@ async function load(){
   const selB=checkedBairros();
   if(selB.length&&selB.length<totalBairros)qs.set('bairros',selB.join(','));
   if(bbox)qs.set('bbox',`${bbox.min_lat},${bbox.max_lat},${bbox.min_lon},${bbox.max_lon}`);
+  const selP=[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value);
+  if(selP.length&&selP.length<Object.keys(PORTALS).length)qs.set('portal',selP.join(','));
   if($('f-new').checked)qs.set('only_new','true');
   const grid=$('grid');grid.className='loading';grid.textContent='Buscando…';
   try{
     const r=await (await fetch('/api/listings?'+qs)).json();
     grid.className='';
     currentItems=r.items; plotMarkers(r.items);
-    grid.innerHTML=r.items.length?r.items.map(card).join(''):'<div class=empty>Nenhum anuncio com esses filtros. Clique em “Buscar agora nos portais”.</div>';
+    if(r.items.length){grid.innerHTML=r.items.map(card).join('');}
+    else{grid.innerHTML='<div class=empty>Verificando…</div>';
+      let hint='Nenhum anuncio com esses filtros. Clique em “Buscar agora nos portais”.';
+      if($('f-park').value&&+$('f-park').value>0){
+        const q2=new URLSearchParams(qs);q2.delete('min_parking');q2.set('limit','500');
+        const r2=await (await fetch('/api/listings?'+q2)).json();
+        if(r2.count)hint=`Nenhum anuncio com vaga confirmada nesses filtros — mas há ${r2.count} sem exigir vaga. Nem todo portal informa vagas no anuncio; remova o filtro de vagas ou clique em “Buscar agora”.`;}
+      grid.innerHTML='<div class=empty>'+hint+'</div>';}
+    persist();
   }catch(e){grid.className='empty';grid.textContent='Erro ao carregar: '+e;}
   loadSources();
 }
@@ -284,6 +330,7 @@ $('btn-save').onclick=async()=>{
       min_bedrooms:+$('f-bed').value||null,min_parking:+$('f-park').value||null,portals})})).json();
   await loadSearches();$('f-search').value=r.id;load();};
 Promise.all([loadSearches(),loadBairros()]).then(()=>{
+  if(restore()){load();return;}
   const sel=$('f-search');
   if(sel.options.length>1){sel.selectedIndex=1;sel.onchange();}
   else load();});

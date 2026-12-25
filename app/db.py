@@ -196,7 +196,11 @@ def bairro_counts():
 def query_listings(q):
     where, params = ["active=1"], []
     if q.get("portal"):
-        where.append("source=?"); params.append(q["portal"])
+        fontes = [p.strip() for p in str(q["portal"]).split(",") if p.strip()]
+        if len(fontes) == 1:
+            where.append("source=?"); params.append(fontes[0])
+        elif fontes:
+            where.append(f"source IN ({','.join('?' * len(fontes))})"); params.extend(fontes)
     if q.get("max_total"):
         where.append("total_cost<=?"); params.append(q["max_total"])
     if q.get("min_bedrooms"):
