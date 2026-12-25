@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,7 +17,8 @@
   :root{--bg:#0b1220;--card:#131c2e;--line:#22304d;--txt:#e8eefc;--mut:#8ea0c2;
         --acc:#22c55e;--acc2:#38bdf8;--warn:#f59e0b;--bad:#f87171}
   *{box-sizing:border-box}
-  body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+  html,body{overscroll-behavior:none}
+  body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt);touch-action:manipulation}
   header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:10}
   h1{font-size:19px;margin:0} h1 small{display:block;font-size:12px;color:var(--mut);font-weight:400}
   .stats{display:flex;gap:14px;margin-left:auto;font-size:13px;color:var(--mut)}
@@ -174,7 +175,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v9</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v10</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
