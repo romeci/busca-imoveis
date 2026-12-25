@@ -106,14 +106,25 @@ def seed():
             # filtro padrao inicial pedido: ate 2500 total, 1+ quartos, 1+ vaga
             if (s.get("nome") or "").startswith("Porto Alegre") and s.get("max_total") is None:
                 upd.update({"max_total": 2500, "min_bedrooms": 1, "min_parking": 1})
-            if novo and upd != s:
+            # padrao inicial em todas as regioes: limpa os bairros da busca
+            # padrao antiga (so se ela ainda estiver com a lista original)
+            _antigo = {"Centro Histórico", "Cidade Baixa", "Bom Fim", "Rio Branco",
+                       "Moinhos de Vento", "Farroupilha", "Floresta", "São Geraldo",
+                       "Navegantes", "Menino Deus", "Praia de Belas", "Santa Cecília",
+                       "Santana", "Auxiliadora"}
+            _centro = set(bairros_poa.REGIOES["Centro (RGP-1)"])
+            if (s.get("nome") or "").startswith("Porto Alegre") \
+                    and set(toks) in (_antigo, _centro):
+                upd["bairros"] = ""
+                if s.get("nome") == "Porto Alegre — Centro":
+                    upd["nome"] = "Porto Alegre (todas as regiões)"
+            if upd != s:
                 db.save_search(upd)
         return
     db.save_search({
-        "nome": "Porto Alegre — Centro",
+        "nome": "Porto Alegre (todas as regiões)",
         "cidade": "Porto Alegre", "uf": "RS",
-        "bbox": {"min_lat": -30.085, "max_lat": -29.995, "min_lon": -51.275, "max_lon": -51.145},
-        "bairros": ",".join(bairros_poa.REGIOES["Centro (RGP-1)"]),
+        "bairros": "",
         "max_total": 2500, "min_bedrooms": 1, "min_parking": 1,
         "intervalo_min": INTERVALO,
     })
