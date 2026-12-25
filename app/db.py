@@ -352,11 +352,14 @@ def pending_fees(limit=15):
             "AND source IN ('vivareal','zap','auxiliadora','chavesnamao') AND ("
             " (condo IS NULL AND condo_iptu IS NULL AND iptu IS NULL AND fees_tried<3)"
             " OR (rent IS NOT NULL AND (condo IS NOT NULL OR iptu IS NOT NULL)"
-            "     AND total_cost = rent))"
+            "     AND total_cost = rent)"
+            " OR (parking=1 AND fees_tried<3 AND EXISTS (SELECT 1 FROM listings d"
+            "     WHERE d.external_id=listings.external_id AND d.source!=listings.source"
+            "     AND d.parking IS NULL)))"
             "ORDER BY first_seen DESC LIMIT ?", (limit,))]
 
 
-def mark_fees(lid, condo, iptu, total):
+def mark_fees(lid, condo, iptu, total, parking=None):
     """Grava taxas; VivaReal+ZAP compartilham o mesmo external_id (mesmo imovel)."""
     with conn() as c:
         row = c.execute("SELECT source,external_id,rent,condo,iptu FROM listings WHERE id=?",
@@ -379,8 +382,9 @@ def mark_fees(lid, condo, iptu, total):
         for tid in alvos:
             c.execute(
                 "UPDATE listings SET condo=COALESCE(?,condo), iptu=COALESCE(?,iptu), "
+                "parking=COALESCE(?,parking), "
                 "total_cost=COALESCE(?,total_cost), fees_tried=fees_tried+1 WHERE id=?",
-                (condo, iptu, total_final, tid))
+                (condo, iptu, parking, total_final, tid))
 
 
 def mark_geocoded(lid, lat, lon):

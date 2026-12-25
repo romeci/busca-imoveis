@@ -254,10 +254,13 @@ def _parking_from_dom(html, listings):
                 l["parking"] = 1
             continue
         fim = m.start() + 15000
-        for nm in re.finditer(r'id-(\d{7,})[\"/]', body[m.start() + 10:]):
-            if nm.group(1) != str(l["external_id"]):
-                fim = m.start() + 10 + nm.start()
-                break
+        # fronteira = inicio do PROXIMO card (o title dele pode vir antes
+        # do href com o id; id sozinho vazaria o "1 vaga" do vizinho)
+        for nm in re.finditer(r'data-ds-component="DS-Card"|<a[^>]+href="[^"]*id-(\d{7,})', body[m.start() + 10:]):
+            if nm.group(1) and nm.group(1) == str(l["external_id"]):
+                continue
+            fim = m.start() + 10 + nm.start()
+            break
         win = body[m.start():min(fim, m.start() + 15000)]
         texto = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", win))
         if l.get("parking") is None:
@@ -583,19 +586,20 @@ def chavesnamao(search):
 
 
 def enrich_fees(url, source):
-    """Condominio/IPTU da pagina de detalhe (bloco 'Valores').
+    """Condominio/IPTU/vagas da pagina de detalhe (bloco 'Valores').
 
     Formato Grupo OLX: 'Aluguel R$ 2.300/mês Condomínio R$ 827/mês IPTU R$ 82
-    Valor total previsto R$ 3.209'. Retorna (condo, iptu, total_previsto)."""
+    Valor total previsto R$ 3.209' e faixa '... Banheiros 1 Vagas 1 ...'
+    ('Vagas --' = sem vaga). Retorna (condo, iptu, total_previsto, parking)."""
     code, html = fetch(url, proxy=source in ("vivareal", "zap", "imovelweb"))
     if code != 200 or not html:
-        return None, None, None
+        return None, None, None, None
     texto = re.sub(r"<script.*?</script>", "", html, flags=re.S)
     texto = re.sub(r"<svg.*?</svg>", " ", texto, flags=re.S)
     texto = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", texto))
-    def _val(pats):
+    def _val(pats, base=None):
         for p in pats:
-            m = re.search(p, texto)
+            m = re.search(p, base if base is not None else texto)
             if m:
                 return num(m.group(1).replace(".", "").replace(",", "."))
         return None
@@ -604,7 +608,17 @@ def enrich_fees(url, source):
     iptu = _val([r"IPTU[^R$]{0,25}R\$\s*([\d.,]+)", r"R\$\s*([\d.,]+)\s*(?:de\s+)?IPTU\b",
                  r"IPTU\s*R\$\s*([\d.,]+)"])
     total = _val([r"Valor total previsto[^R$]{0,15}R\$\s*([\d.,]+)"])
-    return condo, iptu, total
+    # vagas: trecho de caracteristicas (Metragem...Publicado) e a verdade
+    seg = texto
+    i1, i2 = texto.find("Metragem"), texto.find("Publicado", texto.find("Metragem"))
+    if i1 >= 0 and i2 > i1:
+        seg = texto[i1:i2]
+    # com a faixa de caracteristicas achada, ela e a verdade (ausencia = 0)
+    parking = _val([r"Quantidade de vagas\s*(\d+)", r"\bVagas\s*(\d+)"],
+                   base=seg if seg is not texto else None)
+    if parking is None:
+        parking = 0  # detalhe OK mas sem vagas listadas = sem vaga
+    return condo, iptu, total, (int(parking) if parking is not None else None)
 
 
 def geocode(endereco, bairro, cidade, uf):

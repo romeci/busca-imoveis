@@ -156,8 +156,19 @@ def fees_enricher():
         try:
             lote = db.pending_fees(25)
             for l in lote:
-                condo, iptu, total = enrich_fees(l["url"], l["source"])
-                db.mark_fees(l["id"], condo, iptu, total)
+                condo, iptu, total, parking = enrich_fees(l["url"], l["source"])
+                if parking is None and l["source"] in ("vivareal", "zap"):
+                    # detalhe do outro portal (mesmo imovel/grupo) destrava
+                    with db.conn() as c:
+                        sib = c.execute(
+                            "SELECT url,source FROM listings WHERE external_id=? "
+                            "AND source!=? AND url IS NOT NULL LIMIT 1",
+                            (l["external_id"], l["source"])).fetchone()
+                    if sib:
+                        condo2, iptu2, total2, parking2 = enrich_fees(sib["url"], sib["source"])
+                        if parking2 is not None:
+                            condo, iptu, total, parking = condo2, iptu2, total2, parking2
+                db.mark_fees(l["id"], condo, iptu, total, parking)
                 time.sleep(1.0)
             if not lote:
                 time.sleep(60)
