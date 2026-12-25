@@ -74,6 +74,38 @@ docker --context kiri compose -f ~/docker-lab/dev/compose.yaml up -d --no-deps b
 volume de dados em `/data`, env `TZ`, `PYTHONUNBUFFERED=1`, `DB_PATH` e,
 se quiser proteger a escrita, `API_TOKEN`. Nada de credencial no repo.
 
+## PWA (Android pelo link)
+
+O dashboard é um PWA instalável: abra o link em produção no Chrome do Android
+e use **“Instalar app”** (ou menu ⋮ → Instalar aplicativo). Tem manifest,
+service worker (casca offline, API sempre rede-primeiro) e o botão
+**“Minha localização”** pede a permissão do aparelho, marca sua posição no
+mapa e filtra pelo raio escolhido (1/2/5 km) — tudo salvo até você limpar.
+
+## Proxy pelo celular (Android via Tailscale + Termux)
+
+Portais que bloqueiam IP de datacenter saem por proxy residencial via
+Tailscale. Além do MacBook, o próprio celular pode ser mais uma saída
+(o PWA em si não consegue ser proxy — o navegador não roda servidor;
+quem faz esse papel é um proxy leve no aparelho):
+
+1. Instale **Tailscale** no Android, entre na mesma conta e conecte; anote
+   o IP `100.x` do aparelho no app.
+2. Instale **Termux** (F-Droid), desative a otimização de bateria dele e do
+   Tailscale, e rode:
+   ```bash
+   pkg update && pkg install -y python git
+   git clone https://github.com/romeci/busca-imoveis.git
+   termux-wake-lock
+   python ~/busca-imoveis/tools/mac-proxy.py <IP-100.x-do-celular> 8897
+   ```
+3. Deixe o Termux aberto nessa tela (pode ir para segundo plano).
+4. No Easypanel, adicione o celular à rotação (ambiente do serviço):
+   `PROXY_URLS=http://100.118.93.87:8897,http://<IP-100.x-do-celular>:8897`
+   — em caso de 403/erro, o conector tenta o próximo proxy da lista.
+
+Se o celular estiver desligado, a rotação simplesmente usa o MacBook.
+
 ## Estrutura
 
 ```

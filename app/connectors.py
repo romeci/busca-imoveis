@@ -11,11 +11,16 @@ import unicodedata
 import urllib.request
 import urllib.error
 
-# Proxy opcional (ex.: http://100.x.x.x:8899 do MacBook via Tailscale) para
-# portais que bloqueiam o IP de datacenter do servidor. Vazio = direto.
-PROXY_URL = os.environ.get("PROXY_URL", "")
-_OPENER = (urllib.request.build_opener(urllib.request.ProxyHandler(
-    {"http": PROXY_URL, "https": PROXY_URL})) if PROXY_URL else None)
+# Proxies residenciais opcionais via Tailscale (MacBook e/ou celular Android
+# com Termux rodando tools/mac-proxy.py), para portais que bloqueiam o IP de
+# datacenter. PROXY_URLS aceita lista separada por virgula (rotacao com
+# fallback em caso de 403/erro); PROXY_URL (unica) mantem compatibilidade.
+import itertools as _it
+PROXIES = [p.strip() for p in (os.environ.get("PROXY_URLS") or os.environ.get("PROXY_URL") or "").split(",") if p.strip()]
+PROXY_URL = PROXIES[0] if PROXIES else ""
+_ROT = _it.count()
+_OPENERS = {p: urllib.request.build_opener(urllib.request.ProxyHandler({"http": p, "https": p}))
+            for p in PROXIES}
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
@@ -31,10 +36,30 @@ def fetch(url: str, proxy: bool = False):
     req = urllib.request.Request(url, headers={
         "User-Agent": UA, "Accept-Language": "pt-BR,pt;q=0.9",
         "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
-    try:
-        abrir = _OPENER.open if (proxy and _OPENER) else urllib.request.urlopen
+
+    def once(abrir):
         with abrir(req, timeout=25) as r:
             return r.status, r.read().decode("utf-8", "ignore")
+
+    if proxy and PROXIES:
+        base = next(_ROT)
+        ultimo = (0, "")
+        for j in range(len(PROXIES)):
+            op = _OPENERS[PROXIES[(base + j) % len(PROXIES)]]
+            try:
+                code, corpo = once(op.open)
+                if code != 403:
+                    return code, corpo
+                ultimo = (403, "")
+            except urllib.error.HTTPError as e:
+                if e.code != 403:
+                    return e.code, ""
+                ultimo = (403, "")
+            except Exception:
+                continue
+        return ultimo
+    try:
+        return once(urllib.request.urlopen)
     except urllib.error.HTTPError as e:
         return e.code, ""
     except Exception:

@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Busca unificada de aluguel em Porto Alegre: mapa, bairros, custo total, quartos e vagas.">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icons/icon-192.png">
 <title>Busca de Imoveis — Porto Alegre</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -60,6 +68,7 @@
 <body>
 <header>
   <h1>Busca de Imoveis <small>Aluguel em Porto Alegre e regiao — custo total: aluguel + condominio + IPTU</small></h1>
+  <button id="btn-install" class="ghost" hidden style="padding:8px 14px">Instalar app</button>
   <div class="stats">
     <span><b id="st-total">–</b> anuncios</span>
     <span><b id="st-new">–</b> novos hoje</span>
@@ -110,6 +119,12 @@
       <div class="maphint">Pinos com preco = anuncios localizados — clique para pre-visualizar e abrir no portal. Zoom: pinca ou botoes +/−. Regiao: <span id="bbox-label">nenhuma (cidade inteira)</span>
         <button class="ghost" id="btn-draw" style="padding:4px 10px;font-size:12px">Desenhar regiao</button>
         <button class="ghost" id="btn-clearbbox" style="padding:4px 10px;font-size:12px">Limpar</button>
+        <button class="ghost" id="btn-geo" style="padding:4px 10px;font-size:12px">Minha localizacao</button>
+        <select id="f-radius" style="width:auto;padding:4px 6px;font-size:12px;display:inline-block">
+          <option value="1000">raio 1 km</option>
+          <option value="2000" selected>raio 2 km</option>
+          <option value="5000">raio 5 km</option>
+        </select>
       </div>
     </div>
     <div id="grid" class="loading">Carregando anuncios…</div>
@@ -152,6 +167,44 @@ window.addEventListener('keydown',e=>{if(e.key==='Escape')finishDraw(true);});
 $('btn-draw').onclick=()=>setDraw(!drawing);
 $('btn-clearbbox').onclick=()=>{bbox=null;if(rect)map.removeLayer(rect);rect=null;
   $('bbox-label').textContent='nenhuma (cidade inteira)';load();};
+// PWA: instalar + service worker
+let deferredInstall=null;
+window.addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault(); deferredInstall=e; $('btn-install').hidden=false;});
+$('btn-install').onclick=async()=>{
+  if(!deferredInstall)return;
+  deferredInstall.prompt();
+  await deferredInstall.userChoice; deferredInstall=null; $('btn-install').hidden=true;};
+window.addEventListener('appinstalled',()=>{$('btn-install').hidden=true;});
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
+}
+// geolocalizacao: pede permissao, marca voce e filtra pelo raio escolhido
+let myMarker=null;
+$('btn-geo').onclick=()=>{
+  if(!navigator.geolocation){$('bbox-label').textContent='geolocalizacao nao suportada neste navegador';return;}
+  $('bbox-label').textContent='pedindo sua localizacao (permita o acesso)…';
+  navigator.geolocation.getCurrentPosition(pos=>{
+    const lat=pos.coords.latitude, lon=pos.coords.longitude;
+    const r=+$('f-radius').value||2000;
+    const dLat=r/111320, dLon=r/(111320*Math.cos(lat*Math.PI/180));
+    bbox={min_lat:lat-dLat,max_lat:lat+dLat,min_lon:lon-dLon,max_lon:lon+dLon};
+    drawRect('#38bdf8');
+    if(myMarker)map.removeLayer(myMarker);
+    myMarker=L.circleMarker([lat,lon],{radius:9,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1})
+      .addTo(map).bindPopup('Voce esta aqui').openPopup();
+    map.flyTo([lat,lon],14);
+    $('bbox-label').textContent=`voce (${r/1000} km de raio)`;
+    fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&accept-language=pt-BR`)
+      .then(r=>r.json()).then(j=>{
+        const b=j.address?.suburb||j.address?.neighbourhood||j.address?.city;
+        if(b)$('bbox-label').textContent=`voce: ${b} (${r/1000} km de raio)`;})
+      .catch(()=>{});
+    load();
+  },err=>{$('bbox-label').textContent='localizacao negada/indisponivel: '+err.message;},
+  {enableHighAccuracy:true,timeout:15000,maximumAge:60000});
+};
+$('f-radius').addEventListener('change',()=>{persist();});
 // portais checkboxes
 Object.entries(PORTALS).forEach(([k,v])=>{
   const l=document.createElement('label');
@@ -282,7 +335,7 @@ function persist(){
   const st={search_id:$('f-search').value||'',max:$('f-max').value,bed:$('f-bed').value,
     park:$('f-park').value,bairros:checkedBairros(),regiao:$('f-regiao').value,bbox:bbox||null,
     portals:[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value),
-    only_new:$('f-new').checked,order:$('f-order').value};
+    only_new:$('f-new').checked,order:$('f-order').value,radius:$('f-radius').value};
   try{localStorage.setItem(LSKEY,JSON.stringify(st));}catch(e){}
 }
 function drawRect(color){
@@ -298,6 +351,7 @@ function restore(){
   document.querySelectorAll('#f-portals input').forEach(i=>i.checked=(st.portals||[]).includes(i.value));
   $('f-new').checked=!!st.only_new;
   if(st.order)$('f-order').value=st.order;
+  if(st.radius)$('f-radius').value=st.radius;
   setCheckedBairros(st.bairros||[]);
   if(st.regiao)$('f-regiao').value=st.regiao;
   bbox=st.bbox||null; drawRect('#22c55e');

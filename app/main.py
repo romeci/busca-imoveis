@@ -253,6 +253,19 @@ def scrapes(limit: int = 30):
             "SELECT * FROM scrape_runs ORDER BY id DESC LIMIT ?", (min(limit, 200),))]
 
 
+@app.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(STATIC / "manifest.webmanifest",
+                        media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def service_worker():
+    # na raiz para o escopo do PWA ser "/" (script em /static so controlaria /static)
+    return FileResponse(STATIC / "sw.js", media_type="application/javascript",
+                        headers={"Service-Worker-Allowed": "/"})
+
+
 @app.get("/")
 def root():
     return FileResponse(STATIC / "index.html")
