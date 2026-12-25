@@ -183,9 +183,6 @@
 <main>
   <aside id="filters">
     <button id="btn-close-filters" class="ghost">Fechar filtros ✕</button>
-    <div><h2>Busca salva</h2>
-      <select id="f-search"><option value="">(filtros livres)</option></select>
-    </div>
     <div><h2>Valor maximo total (R$/mes)</h2>
       <input type="number" id="f-max" placeholder="Ex.: 3500 — inclui condominio+IPTU">
     </div>
@@ -211,11 +208,10 @@
       </select>
     </div>
     <button id="btn-run">Buscar agora nos portais</button>
-    <button class="ghost" id="btn-save">Salvar filtros + regiao do mapa como busca</button>
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v34</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v35</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -433,7 +429,7 @@ async function processDeepLink(){
       headers:{'Content-Type':'application/json'},body:JSON.stringify({favorite:true})});
   }catch(e){}
   // limpa filtros para o anuncio aparecer com certeza na aba
-  $('f-search').value='';$('f-max').value='';$('f-bed').value='';$('f-park').value='';
+  $('f-max').value='';$('f-bed').value='';$('f-park').value='';
   setCheckedBairros([]);$('f-regiao').value='';bbox=null;
   await setTab('favoritos');
   const el=document.querySelector(`[data-listing-id="${favId}"]`);
@@ -513,21 +509,7 @@ $('bairros-picker').addEventListener('change',e=>{
   setCheckedBairros(checkedBairros());
   clearTimeout(deb);deb=setTimeout(load,300);});
 $('btn-clear-region').onclick=()=>{$('f-regiao').value='';setCheckedBairros([]);load();};
-// buscas salvas
-async function loadSearches(){
-  const r=await (await apiFetch('/api/searches')).json();
-  const sel=$('f-search');const cur=sel.value;
-  sel.innerHTML='<option value="">(filtros livres)</option>'+r.map(s=>`<option value="${s.id}">${s.nome}</option>`).join('');
-  if(cur)sel.value=cur; window._searches=r;
-}
-$('f-search').onchange=async()=>{
-  const s=(window._searches||[]).find(x=>String(x.id)===$('f-search').value);
-  if(s){$('f-max').value=s.max_total||'';$('f-bed').value=s.min_bedrooms||'';
-        $('f-park').value=s.min_parking||'';
-        setCheckedBairros((s.bairros||'').split(',').map(x=>x.trim()).filter(Boolean));
-    bbox=null;
-    if(s)$('bbox-label').textContent='busca salva: '+s.nome;}
-  load();};
+// (buscas salvas removidas da UI por opcao do usuario; API /api/searches segue no servidor)
 // cards
 const brl=v=>v==null?'—':'R$ '+Number(v).toLocaleString('pt-BR',{maximumFractionDigits:0});
 function heartSvg(filled){
@@ -596,7 +578,7 @@ function setGps(lat,lon){
   updateOrderLabel();}
 updateOrderLabel();
 function persist(){
-  const st={search_id:$('f-search').value||'',max:$('f-max').value,bed:$('f-bed').value,
+  const st={max:$('f-max').value,bed:$('f-bed').value,
     park:$('f-park').value,bairros:checkedBairros(),regiao:$('f-regiao').value,bbox:bbox||null,
     portals:[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value),
     only_new:$('f-new').checked,order:$('f-order').value,radius:$('f-radius').value,favMode};
@@ -625,13 +607,13 @@ function restore(){
   setCheckedBairros(st.bairros||[]);
   if(st.regiao)$('f-regiao').value=st.regiao;
   bbox=null; // retangulo de regiao removido: filtros de regiao/bairros bastam
-  if(st.search_id&&[...$('f-search').options].some(o=>o.value===st.search_id))$('f-search').value=st.search_id;
+
   return true;
 }
 $('btn-clear-all').onclick=()=>{
   try{localStorage.removeItem(LSKEY);}catch(e){}
   // limpar volta ao filtro padrao (2500 total, 1+ quarto, 1+ vaga, tudo)
-  $('f-search').value='';$('f-max').value='2500';$('f-bed').value='1';$('f-park').value='1';
+  $('f-max').value='2500';$('f-bed').value='1';$('f-park').value='1';
   document.querySelectorAll('#f-portals input').forEach(i=>i.checked=true);
   $('f-new').checked=false;$('f-regiao').value='';setCheckedBairros([]);
   bbox=null;drawRect();$('bbox-label').textContent='nenhuma (cidade inteira)';
@@ -664,7 +646,7 @@ async function load(append=false){
   }
   const qs=new URLSearchParams();
   qs.set('limit','120');qs.set('offset',String(pageOffset));
-  const sid=$('f-search').value; if(sid)qs.set('search_id',sid);
+
   if($('f-max').value)qs.set('max_total',$('f-max').value);
   if($('f-bed').value&&+$('f-bed').value>0)qs.set('min_bedrooms',$('f-bed').value);
   if($('f-park').value&&+$('f-park').value>0)qs.set('min_parking',$('f-park').value);
@@ -707,29 +689,19 @@ async function load(append=false){
 let deb;document.querySelectorAll('aside input,aside select').forEach(el=>el.addEventListener('input',()=>{clearTimeout(deb);deb=setTimeout(load,350);}));
 $('btn-run').onclick=async()=>{
   const b=$('btn-run');b.disabled=true;b.textContent='Buscando nos portais… (pode levar 1-2 min)';
-  const body=$('f-search').value?{search_id:+$('f-search').value}:{};
+  const body={};
   showLoader('Buscando nos portais… pode levar 1–2 minutos');
   try{await apiFetch('/api/scrapes/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
   catch(e){}
   hideLoader();
   b.disabled=false;b.textContent='Buscar agora nos portais';closeFilters();load();};
-$('btn-save').onclick=async()=>{
-  const nome=prompt('Nome da busca (ex.: Centro ate 3500, 2 quartos):');if(!nome)return;
-  const portals=[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value).join(',');
-  const r=await (await apiFetch('/api/searches',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({nome,bbox,bairros:checkedBairros().join(','),max_total:+$('f-max').value||null,
-      min_bedrooms:+$('f-bed').value||null,min_parking:+$('f-park').value||null,portals})})).json();
-  await loadSearches();$('f-search').value=r.id;load();};
-Promise.all([loadSearches(),loadBairros()]).then(async()=>{
+loadBairros().then(async()=>{
   const rest=restore();
   if(!rest){ // primeiro acesso: filtro padrao 2500 total, 1+ quartos, 1+ vaga
     $('f-max').value='2500';$('f-bed').value='1';$('f-park').value='1';}
   if(window.innerWidth>900)ensureMap(); // desktop: mapa visivel desde o inicio
   if(await processDeepLink())return;
-  if(rest){load();return;}
-  const sel=$('f-search');
-  if(sel.options.length>1){sel.selectedIndex=1;sel.onchange();}
-  else load();});
+  load();});
 </script>
 </body>
 </html>
