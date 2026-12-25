@@ -238,7 +238,10 @@ def query_listings(q):
         elif fontes:
             where.append(f"source IN ({','.join('?' * len(fontes))})"); params.extend(fontes)
     if q.get("max_total"):
-        where.append("total_cost<=?"); params.append(q["max_total"])
+        # teto exige total comprovavel: sem condominio/IPTU conhecidos
+        # o total e so o aluguel e nao pode ser assumido <= teto
+        where.append("total_cost<=? AND (condo IS NOT NULL OR iptu IS NOT NULL "
+                     "OR condo_iptu IS NOT NULL)"); params.append(q["max_total"])
     if q.get("min_bedrooms"):
         where.append("bedrooms>=?"); params.append(q["min_bedrooms"])
     if q.get("min_parking"):
@@ -254,7 +257,8 @@ def query_listings(q):
         s = get_search(q["search_id"])
         if s:
             if s.get("max_total"):
-                where.append("total_cost<=?"); params.append(s["max_total"])
+                where.append("total_cost<=? AND (condo IS NOT NULL OR iptu IS NOT NULL "
+                             "OR condo_iptu IS NOT NULL)"); params.append(s["max_total"])
             if s.get("min_bedrooms"):
                 where.append("bedrooms>=?"); params.append(s["min_bedrooms"])
             if s.get("min_parking"):
