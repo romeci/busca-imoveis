@@ -43,6 +43,9 @@
   #pager{display:flex;flex-direction:column}
   #mapwrap{order:-1;padding:16px 16px 0}
   #cards-view,#map-view{display:contents}
+  #map-actions{display:contents}
+  .map-btn{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;font-size:12px}
+  #f-radius{width:auto;padding:4px 6px;font-size:12px;display:inline-block}
   #map{height:320px;border-radius:14px;border:1px solid var(--line)}
   .maphint{font-size:12px;color:var(--mut);margin-top:6px}
   #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));gap:14px;padding:16px}
@@ -120,10 +123,15 @@
     #cards-view,#map-view{display:flex;flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden}
     #map-view #mapwrap{order:0;flex:1;display:flex;flex-direction:column;min-height:0;padding:0;position:relative;margin:12px 0}
     #map-view #map{flex:1;height:auto;min-height:0;border:0;border-radius:0}
-    #map-view .maphint{position:absolute;left:8px;right:8px;bottom:8px;z-index:1000;margin:0;
-      font-size:0;background:transparent;border:0;padding:0}
-    #map-view .maphint button,#map-view .maphint select{font-size:12px}
-    #map-view #bbox-label{display:none}
+    #map-view .maphint{display:none}
+    #map-actions{position:absolute;right:10px;top:12px;z-index:1000;display:flex;
+      flex-direction:column;gap:8px;align-items:flex-end}
+    #map-actions .map-btn{width:44px;height:44px;padding:0;border-radius:999px;
+      display:inline-flex;align-items:center;justify-content:center;
+      background:rgba(11,18,32,.88);border:1px solid var(--line);color:var(--txt)}
+    #map-actions .btn-label{display:none}
+    #map-actions #f-radius{height:44px;border-radius:999px;background:rgba(11,18,32,.88);
+      border:1px solid var(--line);color:var(--txt);padding:0 10px}
     #cards-view{padding:12px 0}
     #cards-view #grid{display:block;flex:1;overflow-y:auto;min-height:0;padding:0 12px}
     #grid .card{margin-bottom:14px;height:auto}
@@ -179,7 +187,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v15</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v16</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
@@ -202,16 +210,17 @@
       <div id="map-view">
         <div id="mapwrap">
           <div id="map"></div>
-          <div class="maphint">Pinos com preco = anuncios localizados — clique para pre-visualizar e abrir no portal. Zoom: pinca ou botoes +/−. Regiao: <span id="bbox-label">nenhuma (cidade inteira)</span>
-            <button class="ghost" id="btn-draw" style="padding:4px 10px;font-size:12px">Desenhar regiao</button>
-            <button class="ghost" id="btn-clearbbox" style="padding:4px 10px;font-size:12px">Limpar</button>
-            <button class="ghost" id="btn-geo" style="padding:4px 10px;font-size:12px">Minha localizacao</button>
-            <select id="f-radius" style="width:auto;padding:4px 6px;font-size:12px;display:inline-block">
+          <div id="map-actions">
+            <button class="ghost map-btn" id="btn-draw" title="Desenhar regiao" aria-label="Desenhar regiao"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg><span class="btn-label">Desenhar regiao</span></button>
+            <button class="ghost map-btn" id="btn-clearbbox" title="Limpar regiao" aria-label="Limpar regiao"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-label">Limpar</span></button>
+            <button class="ghost map-btn" id="btn-geo" title="Minha localizacao" aria-label="Minha localizacao"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/></svg><span class="btn-label">Minha localizacao</span></button>
+            <select id="f-radius" title="Raio da localizacao" aria-label="Raio da localizacao">
               <option value="1000">raio 1 km</option>
               <option value="2000" selected>raio 2 km</option>
               <option value="5000">raio 5 km</option>
             </select>
           </div>
+          <div class="maphint">Pinos com preco = anuncios localizados — clique para pre-visualizar e abrir no portal. Zoom: pinca ou botoes +/−. Regiao: <span id="bbox-label">nenhuma (cidade inteira)</span></div>
         </div>
       </div>
     </div>
@@ -244,10 +253,11 @@ function ensureMap(){
 }
 function setDraw(on){
   drawing=on;
+  const lbl=$('btn-draw').querySelector('.btn-label');
   if(on){map.dragging.disable();map.getContainer().style.cursor='crosshair';
-    $('btn-draw').textContent='Cancelando… clique de novo ou ESC';}
+    if(lbl)lbl.textContent='Cancelando…';}
   else{map.dragging.enable();map.getContainer().style.cursor='';
-    $('btn-draw').textContent='Desenhar regiao';}
+    if(lbl)lbl.textContent='Desenhar regiao';}
 }
 function finishDraw(cancel){
   if(!drawing||!startPt)return;
