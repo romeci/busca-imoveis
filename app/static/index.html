@@ -62,10 +62,20 @@
   .pop .m{font-size:12.5px;color:#475569}
   .pop a{display:inline-block;margin-top:6px;font-weight:700;color:#0369a1;text-decoration:none}
   .empty,.loading{padding:40px;text-align:center;color:var(--mut)}
+  #overlay{position:fixed;inset:0;background:rgba(5,10,20,.74);backdrop-filter:blur(3px);
+    display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;
+    z-index:9999;opacity:0;pointer-events:none;transition:opacity .18s}
+  #overlay.show{opacity:1;pointer-events:auto}
+  #overlay p{margin:0;color:var(--txt);font-size:15px;text-align:center;padding:0 20px}
+  body.busy{overflow:hidden}
+  .spinner{width:56px;height:56px;border-radius:50%;border:5px solid #263650;
+    border-top-color:var(--acc);animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
   @media(max-width:900px){main{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line)}}
 </style>
 </head>
 <body>
+<div id="overlay" aria-live="polite"><div class="spinner"></div><p id="overlay-text">Filtrando e carregando…</p></div>
 <header>
   <h1>Busca de Imoveis <small>Aluguel em Porto Alegre e regiao — custo total: aluguel + condominio + IPTU</small></h1>
   <button id="btn-install" class="ghost" hidden style="padding:8px 14px">Instalar app</button>
@@ -365,7 +375,16 @@ $('btn-clear-all').onclick=()=>{
   $('f-new').checked=false;$('f-regiao').value='';setCheckedBairros([]);
   bbox=null;drawRect();$('bbox-label').textContent='nenhuma (cidade inteira)';
   load();};
+let loadingDepth=0;
+function showLoader(txt){
+  loadingDepth++;
+  if(txt)$('overlay-text').textContent=txt;
+  $('overlay').classList.add('show');document.body.classList.add('busy');}
+function hideLoader(){
+  loadingDepth=Math.max(0,loadingDepth-1);
+  if(!loadingDepth){$('overlay').classList.remove('show');document.body.classList.remove('busy');}}
 async function load(){
+  showLoader('Filtrando e carregando…');
   const qs=new URLSearchParams();
   const sid=$('f-search').value; if(sid)qs.set('search_id',sid);
   if($('f-max').value)qs.set('max_total',$('f-max').value);
@@ -392,14 +411,18 @@ async function load(){
         if(r2.count)hint=`Nenhum anuncio com vaga confirmada nesses filtros — mas há ${r2.count} sem exigir vaga. Nem todo portal informa vagas no anuncio; remova o filtro de vagas ou clique em “Buscar agora”.`;}
       grid.innerHTML='<div class=empty>'+hint+'</div>';}
     persist();
+    try{await loadSources();}catch(e){}
   }catch(e){grid.className='empty';grid.textContent='Erro ao carregar: '+e;}
-  loadSources();
+  finally{hideLoader();}
 }
 let deb;document.querySelectorAll('aside input,aside select').forEach(el=>el.addEventListener('input',()=>{clearTimeout(deb);deb=setTimeout(load,350);}));
 $('btn-run').onclick=async()=>{
   const b=$('btn-run');b.disabled=true;b.textContent='Buscando nos portais… (pode levar 1-2 min)';
   const body=$('f-search').value?{search_id:+$('f-search').value}:{};
-  await fetch('/api/scrapes/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  showLoader('Buscando nos portais… pode levar 1–2 minutos');
+  try{await fetch('/api/scrapes/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
+  catch(e){}
+  hideLoader();
   b.disabled=false;b.textContent='Buscar agora nos portais';load();};
 $('btn-save').onclick=async()=>{
   const nome=prompt('Nome da busca (ex.: Centro ate 3500, 2 quartos):');if(!nome)return;
