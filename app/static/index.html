@@ -118,10 +118,12 @@
     #pager.show-map #map-view{display:flex}
     #pager.show-map #cards-view{display:none}
     #cards-view,#map-view{display:flex;flex-direction:column;flex:0 0 100%;width:100%;min-height:0;overflow:hidden}
-    #map-view #mapwrap{order:0;flex:1;display:flex;flex-direction:column;min-height:0;padding:0;position:relative;margin-top:12px}
+    #map-view #mapwrap{order:0;flex:1;display:flex;flex-direction:column;min-height:0;padding:0;position:relative;margin:12px 0}
     #map-view #map{flex:1;height:auto;min-height:0;border:0;border-radius:0}
     #map-view .maphint{position:absolute;left:8px;right:8px;bottom:8px;z-index:1000;margin:0;
-      background:rgba(11,18,32,.88);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+      font-size:0;background:transparent;border:0;padding:0}
+    #map-view .maphint button,#map-view .maphint select{font-size:12px}
+    #map-view #bbox-label{display:none}
     #cards-view #grid{display:block;flex:1;overflow-y:auto;min-height:0;padding:12px}
     #grid .card{margin-bottom:14px;height:auto}
   }
@@ -176,7 +178,7 @@
     <button class="ghost" id="btn-clear-all" style="border-color:#7f1d1d;color:#fca5a5">Limpar todos os filtros</button>
     <p style="font-size:12px;color:var(--mut);margin:0">Seus filtros ficam salvos neste navegador e voltam a cada abertura — só saem quando voce clica em “Limpar todos os filtros”.</p>
     <div><h2>Status dos portais</h2><div class="chips" id="sources"></div></div>
-    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v12</p>
+    <p style="font-size:11px;color:var(--mut);margin:0">App PWA versão v13</p>
     <p style="font-size:12px;color:var(--mut)">Desenhe a regiao no mapa (arrastar com o botao ativo)
       ou use uma busca salva. Anuncios sem coordenadas entram pelo bairro.
       Portais que bloqueiam acesso automatizado aparecem como <b>bloqueado</b>.</p>
