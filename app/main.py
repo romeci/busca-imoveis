@@ -24,10 +24,10 @@ from fastapi.staticfiles import StaticFiles
 
 try:
     from . import db
-    from .connectors import CONNECTORS, LABELS, geocode
+    from .connectors import CONNECTORS, LABELS, geocode, enrich_fees
 except ImportError:  # execucao direta (python main.py / testes)
     import db
-    from connectors import CONNECTORS, LABELS, geocode
+    from connectors import CONNECTORS, LABELS, geocode, enrich_fees
 
 API_TOKEN = os.environ.get("API_TOKEN", "")
 INTERVALO = int(os.environ.get("SCRAPE_INTERVAL_MINUTES", "60"))
@@ -130,6 +130,22 @@ def geocoder():
             time.sleep(60)
 
 
+def fees_enricher():
+    """Completa condominio/IPTU dos anuncios pela pagina de detalhe (lotes,
+    com pausa entre requests). Roda sempre: anuncios novos entram na fila."""
+    while True:
+        try:
+            lote = db.pending_fees(15)
+            for l in lote:
+                condo, iptu, total = enrich_fees(l["url"], l["source"])
+                db.mark_fees(l["id"], condo, iptu, total)
+                time.sleep(1.5)
+            if not lote:
+                time.sleep(60)
+        except Exception:
+            time.sleep(60)
+
+
 @app.on_event("startup")
 def boot():
     db.init()
@@ -138,6 +154,7 @@ def boot():
     threading.Thread(target=lambda: [run_search(s) for s in db.searches()
                                      if s.get("ativo")], daemon=True).start()
     threading.Thread(target=geocoder, daemon=True).start()
+    threading.Thread(target=fees_enricher, daemon=True).start()
 
 
 @app.get("/api/health")

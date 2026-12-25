@@ -62,6 +62,8 @@ def init():
         cols = {r[1] for r in c.execute("PRAGMA table_info(listings)")}
         if "geo_tried" not in cols:  # banco criado antes da geocodificacao
             c.execute("ALTER TABLE listings ADD COLUMN geo_tried INTEGER DEFAULT 0")
+        if "fees_tried" not in cols:  # banco criado antes do enriquecimento de taxas
+            c.execute("ALTER TABLE listings ADD COLUMN fees_tried INTEGER DEFAULT 0")
 
 
 def dedup_key(l):
@@ -90,6 +92,16 @@ def upsert_many(listings):
                 (l["source"], l["external_id"]))
             exists = cur.fetchone()
             if exists:
+                # nao deixar o total "so aluguel" da varredura sobrescrever
+                # um total ja corrigido com condominio/IPTU conhecidos
+                if l.get("condo") is None and l.get("iptu") is None \
+                        and l.get("condo_iptu") is None:
+                    ex = c.execute("SELECT condo,iptu,condo_iptu,total_cost FROM listings "
+                                   "WHERE id=?", (exists["id"],)).fetchone()
+                    if ex["condo"] is not None or ex["iptu"] is not None \
+                            or ex["condo_iptu"] is not None:
+                        l["total_cost"] = ex["total_cost"]
+                        vals = [l.get(k) for k in cols]
                 sets = ", ".join(f"{k}=COALESCE(?,{k})" for k in cols[2:])
                 c.execute(f"""UPDATE listings SET {sets},
                     last_seen=?, active=1, seen_count=seen_count+1
@@ -318,6 +330,46 @@ def pending_geocode(limit=25):
             "WHERE active=1 AND lat IS NULL AND geo_tried=0 "
             "AND (endereco IS NOT NULL OR bairro IS NOT NULL) ORDER BY id LIMIT ?",
             (limit,))]
+
+
+def pending_fees(limit=15):
+    """Anuncios ativos sem condominio/IPTU conhecidos (mais recentes primeiro)."""
+    with conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT id,source,external_id,url,rent FROM listings "
+            "WHERE active=1 AND url IS NOT NULL "
+            "AND source IN ('vivareal','zap','auxiliadora','chavesnamao') AND ("
+            " (condo IS NULL AND condo_iptu IS NULL AND iptu IS NULL AND fees_tried=0)"
+            " OR (rent IS NOT NULL AND (condo IS NOT NULL OR iptu IS NOT NULL)"
+            "     AND total_cost = rent))"
+            "ORDER BY last_seen DESC LIMIT ?", (limit,))]
+
+
+def mark_fees(lid, condo, iptu, total):
+    """Grava taxas; VivaReal+ZAP compartilham o mesmo external_id (mesmo imovel)."""
+    with conn() as c:
+        row = c.execute("SELECT source,external_id,rent,condo,iptu FROM listings WHERE id=?",
+                        (lid,)).fetchone()
+        if not row:
+            return
+        if row["source"] in ("vivareal", "zap"):
+            alvos = [r[0] for r in c.execute(
+                "SELECT id FROM listings WHERE external_id=? AND source IN ('vivareal','zap')",
+                (row["external_id"],))]
+        else:
+            alvos = [lid]
+        total_final = total
+        if total_final is None:
+            # cai para as taxas ja gravadas (reparo de total inconsistente)
+            eff_condo = condo if condo is not None else row["condo"]
+            eff_iptu = iptu if iptu is not None else row["iptu"]
+            if (eff_condo is not None or eff_iptu is not None) and row["rent"] is not None:
+                total_final = float(row["rent"]) + float(eff_condo or 0) + float(eff_iptu or 0)
+        for tid in alvos:
+            c.execute(
+                "UPDATE listings SET condo=COALESCE(?,condo), iptu=COALESCE(?,iptu), "
+                "total_cost=COALESCE(?,total_cost), fees_tried=1 WHERE id=?",
+                (condo, iptu, total_final, tid))
 
 
 def mark_geocoded(lid, lat, lon):

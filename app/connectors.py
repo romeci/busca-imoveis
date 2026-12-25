@@ -582,6 +582,31 @@ def chavesnamao(search):
     return out, "ok", f"{len(out)} anuncios"
 
 
+def enrich_fees(url, source):
+    """Condominio/IPTU da pagina de detalhe (bloco 'Valores').
+
+    Formato Grupo OLX: 'Aluguel R$ 2.300/mês Condomínio R$ 827/mês IPTU R$ 82
+    Valor total previsto R$ 3.209'. Retorna (condo, iptu, total_previsto)."""
+    code, html = fetch(url, proxy=source in ("vivareal", "zap", "imovelweb"))
+    if code != 200 or not html:
+        return None, None, None
+    texto = re.sub(r"<script.*?</script>", "", html, flags=re.S)
+    texto = re.sub(r"<svg.*?</svg>", " ", texto, flags=re.S)
+    texto = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", texto))
+    def _val(pats):
+        for p in pats:
+            m = re.search(p, texto)
+            if m:
+                return num(m.group(1).replace(".", "").replace(",", "."))
+        return None
+    condo = _val([r"Condom[íi]nio\s*R\$\s*([\d.,]+)", r"Cond\.?\s*R\$\s*([\d.,]+)",
+                  r"R\$\s*([\d.,]+)\s*Condomin"])
+    iptu = _val([r"IPTU[^R$]{0,25}R\$\s*([\d.,]+)", r"R\$\s*([\d.,]+)\s*(?:de\s+)?IPTU\b",
+                 r"IPTU\s*R\$\s*([\d.,]+)"])
+    total = _val([r"Valor total previsto[^R$]{0,15}R\$\s*([\d.,]+)"])
+    return condo, iptu, total
+
+
 def geocode(endereco, bairro, cidade, uf):
     """Nominatim (1 req/s no chamador): endereco -> (lat, lon) ou None."""
     import urllib.parse
