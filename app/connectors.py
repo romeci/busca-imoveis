@@ -246,7 +246,7 @@ def jsonld_connector(source, url, paginas=1, param_pagina="pagina", proxy=False)
     ded, seen, status, msg = [], set(), "ok", ""
     for pag in range(1, paginas + 1):
         if pag > 1 and proxy:
-            _t.sleep(3)  # IP residencial compartilhado: espacar para nao levar rate-limit
+            _t.sleep(6)  # IP residencial compartilhado: espacar para nao levar rate-limit
         u = url + (("&" if "?" in url else "?") + f"{param_pagina}={pag}") if pag > 1 else url
         code, html = fetch(u, proxy=proxy)
         if code == 403:
@@ -283,7 +283,7 @@ def vivareal(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("vivareal", url, paginas=(3 if PROXY_URL else 5), proxy=True)
+    return jsonld_connector("vivareal", url, paginas=(2 if PROXY_URL else 5), proxy=True)
 
 
 def zap(search):
@@ -298,7 +298,7 @@ def zap(search):
         qs.append(f"precos-de-aluguel=ate-{int(search['max_total'])}")
     if qs:
         url += "?" + "&".join(qs)
-    return jsonld_connector("zap", url, paginas=(3 if PROXY_URL else 5), proxy=True)
+    return jsonld_connector("zap", url, paginas=(2 if PROXY_URL else 5), proxy=True)
 
 
 def imovelweb(search):
