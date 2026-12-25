@@ -1,6 +1,6 @@
 /* Busca de Imoveis PWA - casca offline; API NUNCA usa cache (resultado
    velho de filtro anterior nao pode vazar para o proximo filtro) */
-const CACHE = "busca-imoveis-v23";
+const CACHE = "busca-imoveis-v24";
 const SHELL = ["/", "/manifest.webmanifest", "/static/icons/icon-192.png",
                "/static/icons/icon-512.png", "/static/icons/maskable-512.png"];
 
