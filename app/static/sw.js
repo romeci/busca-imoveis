@@ -1,5 +1,6 @@
-/* Busca de Imoveis PWA - casca offline, API sempre rede primeiro */
-const CACHE = "busca-imoveis-v1";
+/* Busca de Imoveis PWA - casca offline; API NUNCA usa cache (resultado
+   velho de filtro anterior nao pode vazar para o proximo filtro) */
+const CACHE = "busca-imoveis-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/static/icons/icon-192.png",
                "/static/icons/icon-512.png", "/static/icons/maskable-512.png"];
 
@@ -18,15 +19,15 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET") return; // mutacoes sempre rede
+  if (url.pathname.startsWith("/api/")) {
+    // API: sempre rede, sem cache de leitura nem gravacao
+    e.respondWith(fetch(e.request, { cache: "no-store" }));
+    return;
+  }
   e.respondWith(
     (async () => {
       try {
-        const resp = await fetch(e.request);
-        if (resp.ok && url.pathname.startsWith("/api/")) {
-          const copia = resp.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copia));
-        }
-        return resp;
+        return await fetch(e.request);
       } catch (err) {
         const cached = await caches.match(e.request);
         if (cached) return cached;

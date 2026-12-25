@@ -48,7 +48,7 @@ def init():
           nome TEXT NOT NULL, cidade TEXT DEFAULT 'Porto Alegre', uf TEXT DEFAULT 'RS',
           bbox TEXT, bairros TEXT DEFAULT '',
           max_total REAL, min_bedrooms INTEGER, min_parking INTEGER,
-          portals TEXT DEFAULT 'quintoandar,vivareal,zap,imovelweb,auxiliadora,chavesnamao',
+          portals TEXT DEFAULT 'quintoandar,vivareal,zap,imovelweb,auxiliadora,chavesnamao,guarida',
           intervalo_min INTEGER DEFAULT 60, ativo INTEGER DEFAULT 1,
           last_run_at TEXT, created_at TEXT NOT NULL
         );
@@ -146,7 +146,7 @@ def save_search(data):
     vals = (data.get("nome") or "Busca", data.get("cidade") or "Porto Alegre",
             data.get("uf") or "RS", bbox, data.get("bairros") or "",
             data.get("max_total"), data.get("min_bedrooms"), data.get("min_parking"),
-            data.get("portals") or "quintoandar,vivareal,zap,imovelweb,auxiliadora,chavesnamao",
+            data.get("portals") or "quintoandar,vivareal,zap,imovelweb,auxiliadora,chavesnamao,guarida",
             int(data.get("intervalo_min") or 60), 1, ts)
     with conn() as c:
         if data.get("id"):
@@ -320,7 +320,7 @@ def query_listings(q):
     else:
         out.sort(key=lambda g: (g["dist_centro_km"] is None, g["dist_centro_km"] or 0,
                                 g["total_cost"] is None, g["total_cost"] or 0))
-    return out[offset:offset + limit]
+    return len(out), out[offset:offset + limit]
 
 
 def pending_geocode(limit=25):

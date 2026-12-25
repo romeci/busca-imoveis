@@ -99,8 +99,11 @@ def seed():
                     for t in (s.get("bairros") or "").split(",")]
             toks = [t for t in dict.fromkeys(toks) if t]
             novo = ",".join(toks)
-            if novo and novo != (s.get("bairros") or ""):
-                db.save_search({**s, "bairros": novo})
+            portais = [p.strip() for p in (s.get("portals") or "").split(",") if p.strip()]
+            if "guarida" not in portais:
+                portais.append("guarida")
+            if novo and (novo != (s.get("bairros") or "") or ",".join(portais) != (s.get("portals") or "")):
+                db.save_search({**s, "bairros": novo, "portals": ",".join(portais)})
         return
     db.save_search({
         "nome": "Porto Alegre — Centro",
@@ -214,8 +217,8 @@ def listings(max_total: float | None = None, min_bedrooms: int | None = None,
          "search_id": search_id, "regiao": regiao, "bairros": bairros, "bbox": bbox,
          "order": order or "nearest",
          "only_new": only_new, "limit": limit, "offset": offset}
-    items = db.query_listings(q)
-    return {"count": len(items), "items": items}
+    total, items = db.query_listings(q)
+    return {"count": total, "items": items}
 
 
 @app.get("/api/listings/{lid}")

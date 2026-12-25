@@ -138,13 +138,19 @@
       </div>
     </div>
     <div id="grid" class="loading">Carregando anuncios…</div>
+    <div style="padding:0 16px 22px;display:flex;gap:12px;align-items:center">
+      <span id="pages-count" style="color:var(--mut);font-size:13px"></span>
+      <button id="btn-more" class="ghost" hidden>Carregar mais anúncios</button>
+    </div>
   </section>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const $=id=>document.getElementById(id);
+// API sempre sem cache do navegador/service worker (filtro novo = resultado novo)
+const apiFetch=(u,o={})=>fetch(u,{cache:'no-store',...o});
 const PORTALS={quintoandar:'QuintoAndar',vivareal:'VivaReal',zap:'ZAP',imovelweb:'ImovelWeb',
-               auxiliadora:'Auxiliadora Predial',chavesnamao:'Chaves na Mao'};
+               auxiliadora:'Auxiliadora Predial',chavesnamao:'Chaves na Mao',guarida:'Guarida'};
 let bbox=null, rect=null, drawing=false, startPt=null;
 // mapa
 const map=L.map('map',{scrollWheelZoom:false,doubleClickZoom:false,zoomControl:true}).setView([-30.0346,-51.2177],12);
@@ -218,23 +224,24 @@ $('f-radius').addEventListener('change',()=>{persist();});
 // portais checkboxes
 Object.entries(PORTALS).forEach(([k,v])=>{
   const l=document.createElement('label');
-  l.innerHTML=`<input type="checkbox" value="${k}" checked> ${v}`;
+  l.innerHTML=`<input type="checkbox" value="${k}" checked> ${v}<span id="pc-${k}" style="color:var(--mut)"></span>`;
   $('f-portals').appendChild(l);});
 // fontes/status
 async function loadSources(){
-  const r=await (await fetch('/api/sources')).json();
+  const r=await (await apiFetch('/api/sources')).json();
   $('sources').innerHTML=r.map(s=>{
     const cls=s.last_status||'';
     const txt=s.last_status?`${s.label}: ${s.active_listings} anuncios (${s.last_status})`:`${s.label}: sem varredura`;
     return `<span class="chip ${cls}" title="${(s.last_message||'').replaceAll('"','')}">${txt}</span>`}).join('');
-  const st=await (await fetch('/api/stats')).json();
+  r.forEach(s=>{const el=$('pc-'+s.source);if(el)el.textContent=s.active_listings?` (${s.active_listings})`:'';});
+  const st=await (await apiFetch('/api/stats')).json();
   $('st-total').textContent=st.total;$('st-new').textContent=st.novos_hoje;
   $('st-updated').textContent=st.ultimos_scrapes[0]?('atualizado '+new Date(st.ultimos_scrapes[0].ran_at).toLocaleString('pt-BR')):'';
 }
 // regioes e bairros (94 oficiais, agrupados por RGP)
 let totalBairros=0;
 async function loadBairros(){
-  const r=await (await fetch('/api/bairros')).json();
+  const r=await (await apiFetch('/api/bairros')).json();
   totalBairros=r.total_bairros;
   const sel=$('f-regiao');
   sel.innerHTML='<option value="">Todas as regioes</option>'+r.regioes.map(g=>`<option>${g.nome}</option>`).join('');
@@ -282,7 +289,7 @@ $('bairros-picker').addEventListener('change',e=>{
 $('btn-clear-region').onclick=()=>{$('f-regiao').value='';setCheckedBairros([]);load();};
 // buscas salvas
 async function loadSearches(){
-  const r=await (await fetch('/api/searches')).json();
+  const r=await (await apiFetch('/api/searches')).json();
   const sel=$('f-search');const cur=sel.value;
   sel.innerHTML='<option value="">(filtros livres)</option>'+r.map(s=>`<option value="${s.id}">${s.nome}</option>`).join('');
   if(cur)sel.value=cur; window._searches=r;
@@ -383,9 +390,18 @@ function showLoader(txt){
 function hideLoader(){
   loadingDepth=Math.max(0,loadingDepth-1);
   if(!loadingDepth){$('overlay').classList.remove('show');document.body.classList.remove('busy');}}
-async function load(){
+let pageOffset=0, shownAll=[];
+function updatePagesInfo(total){
+  $('pages-count').textContent=total?`Mostrando ${shownAll.length} de ${total} anúncios`:'';
+  $('btn-more').hidden=!total||shownAll.length>=total;
+}
+$('btn-more').onclick=()=>{pageOffset+=120;load(true);};
+async function load(append=false){
   showLoader('Filtrando e carregando…');
+  if(!append){pageOffset=0;shownAll=[];markers.clearLayers();
+    for(const k in markerById)delete markerById[k];updatePagesInfo(0);}
   const qs=new URLSearchParams();
+  qs.set('limit','120');qs.set('offset',String(pageOffset));
   const sid=$('f-search').value; if(sid)qs.set('search_id',sid);
   if($('f-max').value)qs.set('max_total',$('f-max').value);
   if($('f-bed').value&&+$('f-bed').value>0)qs.set('min_bedrooms',$('f-bed').value);
@@ -397,17 +413,25 @@ async function load(){
   if(selP.length&&selP.length<Object.keys(PORTALS).length)qs.set('portal',selP.join(','));
   qs.set('order',$('f-order').value||'nearest');
   if($('f-new').checked)qs.set('only_new','true');
-  const grid=$('grid');grid.className='loading';grid.textContent='Buscando…';
+  const grid=$('grid');
+  if(!append){grid.className='loading';grid.textContent='Buscando…';}
   try{
-    const r=await (await fetch('/api/listings?'+qs)).json();
+    const r=await (await apiFetch('/api/listings?'+qs)).json();
     grid.className='';
-    currentItems=r.items; plotMarkers(r.items);
-    if(r.items.length){grid.innerHTML=r.items.map(card).join('');}
-    else{grid.innerHTML='<div class=empty>Verificando…</div>';
+    if(append){
+      shownAll=shownAll.concat(r.items);
+      grid.className='';
+      grid.insertAdjacentHTML('beforeend',r.items.map(card).join(''));
+    }else{
+      shownAll=r.items.slice();
+      if(r.items.length){grid.className='';grid.innerHTML=r.items.map(card).join('');}
+    }
+    currentItems=shownAll; plotMarkers(shownAll); updatePagesInfo(r.count);
+    if(!r.items.length&&!append){grid.innerHTML='<div class=empty>Verificando…</div>';
       let hint='Nenhum anuncio com esses filtros. Clique em “Buscar agora nos portais”.';
       if($('f-park').value&&+$('f-park').value>0){
         const q2=new URLSearchParams(qs);q2.delete('min_parking');q2.set('limit','500');
-        const r2=await (await fetch('/api/listings?'+q2)).json();
+        const r2=await (await apiFetch('/api/listings?'+q2)).json();
         if(r2.count)hint=`Nenhum anuncio com vaga confirmada nesses filtros — mas há ${r2.count} sem exigir vaga. Nem todo portal informa vagas no anuncio; remova o filtro de vagas ou clique em “Buscar agora”.`;}
       grid.innerHTML='<div class=empty>'+hint+'</div>';}
     persist();
@@ -420,14 +444,14 @@ $('btn-run').onclick=async()=>{
   const b=$('btn-run');b.disabled=true;b.textContent='Buscando nos portais… (pode levar 1-2 min)';
   const body=$('f-search').value?{search_id:+$('f-search').value}:{};
   showLoader('Buscando nos portais… pode levar 1–2 minutos');
-  try{await fetch('/api/scrapes/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
+  try{await apiFetch('/api/scrapes/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
   catch(e){}
   hideLoader();
   b.disabled=false;b.textContent='Buscar agora nos portais';load();};
 $('btn-save').onclick=async()=>{
   const nome=prompt('Nome da busca (ex.: Centro ate 3500, 2 quartos):');if(!nome)return;
   const portals=[...document.querySelectorAll('#f-portals input:checked')].map(i=>i.value).join(',');
-  const r=await (await fetch('/api/searches',{method:'POST',headers:{'Content-Type':'application/json'},
+  const r=await (await apiFetch('/api/searches',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({nome,bbox,bairros:checkedBairros().join(','),max_total:+$('f-max').value||null,
       min_bedrooms:+$('f-bed').value||null,min_parking:+$('f-park').value||null,portals})})).json();
   await loadSearches();$('f-search').value=r.id;load();};

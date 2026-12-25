@@ -624,6 +624,71 @@ def geocode(endereco, bairro, cidade, uf):
     return None
 
 
+def _brl(v):
+    if v is None:
+        return None
+    s = re.sub(r"[^\d.,]", "", str(v))
+    return num(s.replace(".", "").replace(",", ".")) if s else None
+
+
+def guarida(search):
+    """Guarida (imobiliaria POA): __NEXT_DATA__ search.imoveis estruturado."""
+    cidade, uf = slug(search.get("cidade", "Porto Alegre")), (search.get("uf") or "RS").lower()
+    out, seen = [], set()
+    for tipo_url in (f"residencial/{cidade}-{uf}", f"residencial+comercial/{cidade}-{uf}"):
+        base = f"https://guarida.com.br/busca/alugar/{tipo_url}"
+        found = False
+        for pag in range(1, 4):
+            u = base + (f"?pagina={pag}" if pag > 1 else "")
+            code, html = fetch(u)
+            if code == 403:
+                if pag == 1 and not out:
+                    return [], "blocked", "Guarida bloqueou o acesso automatizado (403)"
+                break
+            if code != 200 or not html:
+                break
+            m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+            if not m:
+                break
+            try:
+                itens = json.loads(m.group(1))["props"]["pageProps"]["search"]["imoveis"]
+            except Exception:
+                break
+            found = True
+            for it in itens:
+                ext = str(it.get("codigo") or "")
+                if not ext or ext in seen:
+                    continue
+                seen.add(ext)
+                props = {p.get("slug"): p.get("valor") for p in it.get("propriedades") or []}
+                def _pi(k):
+                    try:
+                        return int(float(str(props.get(k)).replace(",", ".")))
+                    except Exception:
+                        return None
+                vals = it.get("valores") or {}
+                rent, condo, iptu = _brl(vals.get("valor")), _brl(vals.get("condominio")), _brl(vals.get("iptu"))
+                foto = (it.get("fotos") or [{}])[0].get("url")
+                bairro = (it.get("endereco") or "").split(",")[0].strip() or None
+                out.append({
+                    "source": "guarida", "external_id": ext,
+                    "title": it.get("titulo") or f"{(it.get('tipo') or {}).get('nome') or 'Imovel'} - {bairro or ''}",
+                    "url": f"https://guarida.com.br{it.get('url')}" if it.get("url") else f"https://guarida.com.br/imovel/alugar/-/{ext}",
+                    "photo": foto, "rent": rent, "condo": condo, "iptu": iptu,
+                    "condo_iptu": None, "total_cost": total_de(rent, condo, iptu, None, None),
+                    "bedrooms": _pi("dormitorios"), "bathrooms": _pi("banheiro"),
+                    "parking": _pi("vaga"), "area": _pi("area"),
+                    "bairro": bairro, "endereco": it.get("logradouro"),
+                    "cidade": search.get("cidade"),
+                    "lat": geo_num(it.get("latitude")), "lon": geo_num(it.get("longitude")),
+                    "tipo": (it.get("tipo") or {}).get("nome"),
+                    "furnished": "mobiliado" in ((it.get("caracteristicas") or {}).get("imovel") or []),
+                })
+        if found:
+            break
+    return out, "ok", f"{len(out)} anuncios"
+
+
 CONNECTORS = {
     "quintoandar": quintoandar,
     "vivareal": vivareal,
@@ -631,10 +696,11 @@ CONNECTORS = {
     "imovelweb": imovelweb,
     "auxiliadora": auxiliadora,
     "chavesnamao": chavesnamao,
+    "guarida": guarida,
 }
 
 LABELS = {
     "quintoandar": "QuintoAndar", "vivareal": "VivaReal", "zap": "ZAP Imoveis",
     "imovelweb": "ImovelWeb", "auxiliadora": "Auxiliadora Predial",
-    "chavesnamao": "Chaves na Mao",
+    "chavesnamao": "Chaves na Mao", "guarida": "Guarida",
 }
